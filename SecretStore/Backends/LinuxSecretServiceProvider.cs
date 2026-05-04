@@ -1,116 +1,72 @@
-using System.Diagnostics;
-using System.Text;
+using Tmds.DBus.Protocol;
+using DBus.Services.Secrets;
 
 namespace SecretStore.Backends;
 
-/// <summary>
-/// Linux libsecret backend via the <c>secret-tool</c> CLI.
-/// Falls back gracefully if the tool is not installed.
-/// </summary>
-public class LinuxSecretServiceProvider : ISecretStoreProvider
+internal class LinuxSecretServiceProvider : ISecretStoreProvider
 {
-    private const string Tool = "secret-tool";
-    private const string Service = "sstore";
+    private readonly SecretService svc;
+    private readonly Collection collection;
 
-    public string Name => "Linux-libsecret";
-    public bool IsAvailable => IsToolAvailable();
+    private LinuxSecretServiceProvider(SecretService svc, Collection collection)
+    {
+        this.svc = svc;
+        this.collection = collection;
+    }
+
+    public static async ValueTask<ISecretStoreProvider> CreateAsync()
+    {
+        var svc = await SecretService.ConnectAsync(EncryptionType.Dh);
+
+        // Try the default collection first; create one if it doesn't exist.
+        // This enables headless / CI environments without a pre-existing
+        // unlocked keyring (e.g. gnome-keyring-daemon started manually).
+        var collection = await svc.GetDefaultCollectionAsync()
+                         ?? await svc.CreateCollectionAsync("login", "default");
+
+        if (collection is null)
+            throw new InvalidOperationException(
+                "No default collection available. Unlock the keyring first.");
+
+        return new LinuxSecretServiceProvider(svc, collection);
+    }
+
+    public string Name => "Linux-SecretService";
 
     public async Task StoreAsync(string entryName, byte[] data)
     {
-        var value = Convert.ToBase64String(data);
-        var result = await RunAsync(Tool,
-            $"store --label='{entryName}' service {Service} entry {entryName}");
-        if (result.ExitCode != 0)
-            throw new InvalidOperationException(
-                $"secret-tool store failed: {result.Stderr}");
-
-        // secret-tool can't store binary data directly; we store base64 and indicate it
-        await RunAsync(Tool,
-            $"store --label='{entryName}_b64' service {Service} entry {entryName}_b64",
-            stdin: value);
+        ArgumentNullException.ThrowIfNull(entryName);
+        ArgumentNullException.ThrowIfNull(data);
+        await collection.CreateItemAsync(
+            $"sstore: {entryName}",
+            new Dictionary<string, string> { ["service"] = "sstore", ["entry"] = entryName },
+            data, "application/octet-stream", replace: true);
     }
 
     public async Task<byte[]?> RetrieveAsync(string entryName)
     {
-        var result = await RunAsync(Tool,
-            $"lookup service {Service} entry {entryName}");
-
-        if (result.ExitCode != 0)
-            return null;
-
-        // Try base64 first
-        var b64Result = await RunAsync(Tool,
-            $"lookup service {Service} entry {entryName}_b64");
-        if (b64Result.ExitCode == 0 && !string.IsNullOrWhiteSpace(b64Result.Stdout))
-            return Convert.FromBase64String(b64Result.Stdout.TrimEnd('\n'));
-
-        // Fallback: treat as UTF-8
-        if (!string.IsNullOrWhiteSpace(result.Stdout))
-            return Encoding.UTF8.GetBytes(result.Stdout.TrimEnd('\n'));
-
-        return null;
+        ArgumentNullException.ThrowIfNull(entryName);
+        var items = await collection.SearchItemsAsync(
+            new Dictionary<string, string> { ["service"] = "sstore", ["entry"] = entryName });
+        if (items.Length == 0) return null;
+        return await items[0].GetSecretAsync();
     }
 
     public async Task<bool> DeleteAsync(string entryName)
     {
-        var result = await RunAsync(Tool,
-            $"clear service {Service} entry {entryName}");
-        await RunAsync(Tool,
-            $"clear service {Service} entry {entryName}_b64");
-        return result.ExitCode == 0;
+        ArgumentNullException.ThrowIfNull(entryName);
+        var items = await collection.SearchItemsAsync(
+            new Dictionary<string, string> { ["service"] = "sstore", ["entry"] = entryName });
+        if (items.Length == 0) return false;
+        await items[0].DeleteAsync();
+        return true;
     }
 
-    public async Task<bool> ContainsAsync(string entryName) =>
-        await RetrieveAsync(entryName) is not null;
-
-    private static bool IsToolAvailable()
+    public async Task<bool> ContainsAsync(string entryName)
     {
-        if (!OperatingSystem.IsLinux()) return false;
-        try
-        {
-            using var proc = Process.Start(new ProcessStartInfo
-            {
-                FileName = "which",
-                Arguments = Tool,
-                RedirectStandardOutput = true,
-                UseShellExecute = false
-            });
-            proc?.WaitForExit(1000);
-            return proc?.ExitCode == 0;
-        }
-        catch
-        {
-            return false;
-        }
-    }
-
-    private static async Task<(int ExitCode, string Stdout, string Stderr)> RunAsync(
-        string fileName, string arguments, string? stdin = null)
-    {
-        var psi = new ProcessStartInfo
-        {
-            FileName = fileName,
-            Arguments = arguments,
-            RedirectStandardOutput = true,
-            RedirectStandardError = true,
-            RedirectStandardInput = stdin is not null,
-            UseShellExecute = false
-        };
-
-        using var proc = new Process();
-        proc.StartInfo = psi;
-        proc.Start();
-
-        if (stdin is not null)
-        {
-            await proc.StandardInput.WriteAsync(stdin);
-            proc.StandardInput.Close();
-        }
-
-        var stdout = await proc.StandardOutput.ReadToEndAsync();
-        var stderr = await proc.StandardError.ReadToEndAsync();
-        await proc.WaitForExitAsync();
-
-        return (proc.ExitCode, stdout, stderr);
+        ArgumentNullException.ThrowIfNull(entryName);
+        var items = await collection.SearchItemsAsync(
+            new Dictionary<string, string> { ["service"] = "sstore", ["entry"] = entryName });
+        return items.Length != 0;
     }
 }

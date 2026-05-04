@@ -11,12 +11,19 @@ public class EncryptedJsonStore
     private const int TagSize = 16;
 
     private readonly string filePath;
+    private readonly JsonSerializerOptions jsonOptions;
     private Dictionary<string, string> entries = new(StringComparer.Ordinal);
 
-    public EncryptedJsonStore(string filePath)
+    /// <param name="filePath">Path to the encrypted store file.</param>
+    /// <param name="jsonOptions">
+    /// Optional JSON serializer options (e.g. with a source-generated context for NativeAOT compatibility).
+    /// Falls back to a reflection-based default when null.
+    /// </param>
+    public EncryptedJsonStore(string filePath, JsonSerializerOptions jsonOptions)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(filePath);
         this.filePath = filePath;
+        this.jsonOptions = jsonOptions;
     }
 
     public bool Exists => File.Exists(filePath);
@@ -40,8 +47,9 @@ public class EncryptedJsonStore
         aes.Decrypt(nonce, ciphertext, tag, plaintext);
 
         var json = Encoding.UTF8.GetString(plaintext);
-        entries = JsonSerializer.Deserialize<Dictionary<string, string>>(json)
-                   ?? new Dictionary<string, string>(StringComparer.Ordinal);
+        entries = JsonSerializer.Deserialize(json, typeof(Dictionary<string, string>), jsonOptions)
+                      as Dictionary<string, string>
+                  ?? new Dictionary<string, string>(StringComparer.Ordinal);
     }
 
     public async Task SaveAsync(byte[] key)
@@ -49,7 +57,7 @@ public class EncryptedJsonStore
         ArgumentNullException.ThrowIfNull(key);
         if (key.Length != 32) throw new ArgumentException("Key must be 32 bytes (256-bit).", nameof(key));
 
-        var json = JsonSerializer.Serialize(entries);
+        var json = JsonSerializer.Serialize(entries, jsonOptions);
         var plaintext = Encoding.UTF8.GetBytes(json);
         var nonce = RandomNumberGenerator.GetBytes(NonceSize);
         var ciphertext = new byte[plaintext.Length];
