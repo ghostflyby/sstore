@@ -5,11 +5,12 @@ namespace SecretStore.Tests.Backends;
 [TestClass]
 public class WindowsCredentialManagerProviderTests : IAsyncDisposable
 {
-    private readonly WindowsCredentialManagerProvider provider = new();
+    private WindowsCredentialManagerProvider? provider;
     private readonly List<string> entries = [];
 
     public async ValueTask DisposeAsync()
     {
+        if (provider is null) return;
         foreach (var entry in entries)
         {
             try { await provider.DeleteAsync(entry); }
@@ -17,10 +18,16 @@ public class WindowsCredentialManagerProviderTests : IAsyncDisposable
         }
     }
 
+    private async ValueTask<WindowsCredentialManagerProvider> GetProviderAsync()
+    {
+        return provider ??= (WindowsCredentialManagerProvider)await WindowsCredentialManagerProvider.CreateAsync();
+    }
+
     private async Task SkipIfUnavailableAsync()
     {
-        if (!await provider.IsAvailableAsync())
-            Assert.Inconclusive($"Backend '{provider.Name}' is not available on this platform");
+        var p = await GetProviderAsync();
+        if (!await p.IsAvailableAsync())
+            Assert.Inconclusive($"Backend '{p.Name}' is not available on this platform");
     }
 
     private static string NewEntry() => $"sstore_test_{Guid.NewGuid():n}";
@@ -34,10 +41,11 @@ public class WindowsCredentialManagerProviderTests : IAsyncDisposable
     public async Task Store_and_retrieve_roundtrip()
     {
         await SkipIfUnavailableAsync();
+        var p = await GetProviderAsync();
         var entry = NewEntry(); Track(entry);
         var data = "credential manager test data \0 binary"u8.ToArray();
-        await provider.StoreAsync(entry, data);
-        var result = await provider.RetrieveAsync(entry);
+        await p.StoreAsync(entry, data);
+        var result = await p.RetrieveAsync(entry);
         Assert.IsNotNull(result);
         CollectionAssert.AreEqual(data, result);
     }
@@ -46,7 +54,8 @@ public class WindowsCredentialManagerProviderTests : IAsyncDisposable
     public async Task Retrieve_non_existent_returns_null()
     {
         await SkipIfUnavailableAsync();
-        var result = await provider.RetrieveAsync($"nonexistent_{Guid.NewGuid():n}");
+        var p = await GetProviderAsync();
+        var result = await p.RetrieveAsync($"nonexistent_{Guid.NewGuid():n}");
         Assert.IsNull(result);
     }
 
@@ -54,29 +63,32 @@ public class WindowsCredentialManagerProviderTests : IAsyncDisposable
     public async Task Contains_returns_true_for_stored_entry()
     {
         await SkipIfUnavailableAsync();
+        var p = await GetProviderAsync();
         var entry = NewEntry(); Track(entry);
-        await provider.StoreAsync(entry, "data"u8.ToArray());
-        Assert.IsTrue(await provider.ContainsAsync(entry));
+        await p.StoreAsync(entry, "data"u8.ToArray());
+        Assert.IsTrue(await p.ContainsAsync(entry));
     }
 
     [TestMethod]
     public async Task Delete_removes_entry()
     {
         await SkipIfUnavailableAsync();
+        var p = await GetProviderAsync();
         var entry = NewEntry(); Track(entry);
-        await provider.StoreAsync(entry, "data"u8.ToArray());
-        Assert.IsTrue(await provider.DeleteAsync(entry));
-        Assert.IsFalse(await provider.ContainsAsync(entry));
+        await p.StoreAsync(entry, "data"u8.ToArray());
+        Assert.IsTrue(await p.DeleteAsync(entry));
+        Assert.IsFalse(await p.ContainsAsync(entry));
     }
 
     [TestMethod]
     public async Task Overwrite_existing_entry()
     {
         await SkipIfUnavailableAsync();
+        var p = await GetProviderAsync();
         var entry = NewEntry(); Track(entry);
-        await provider.StoreAsync(entry, "first"u8.ToArray());
-        await provider.StoreAsync(entry, "second"u8.ToArray());
-        var result = await provider.RetrieveAsync(entry);
+        await p.StoreAsync(entry, "first"u8.ToArray());
+        await p.StoreAsync(entry, "second"u8.ToArray());
+        var result = await p.RetrieveAsync(entry);
         Assert.IsNotNull(result);
         CollectionAssert.AreEqual("second"u8.ToArray(), result);
     }

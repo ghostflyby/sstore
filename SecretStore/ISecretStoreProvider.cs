@@ -9,4 +9,9 @@ public interface ISecretStoreProvider
     Task<byte[]?> RetrieveAsync(string entryName);
     Task<bool> DeleteAsync(string entryName);
     Task<bool> ContainsAsync(string entryName);
+
+    static virtual Task<ISecretStoreProvider> CreateAsync()
+    {
+        throw new NotSupportedException($"{nameof(ISecretStoreProvider)} does not support direct instantiation. Use {nameof(BackendFactory)} to create an instance of the best available provider for the current platform.");
+    }
 }

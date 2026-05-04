@@ -5,6 +5,24 @@ namespace SecretStore.Backends;
 
 public class LinuxSecretServiceProvider : ISecretStoreProvider
 {
+    private readonly SecretService svc;
+    private readonly Collection collection;
+
+    private LinuxSecretServiceProvider(SecretService svc, Collection collection)
+    {
+        this.svc = svc;
+        this.collection = collection;
+    }
+
+    public static async Task<ISecretStoreProvider> CreateAsync()
+    {
+        var svc = await SecretService.ConnectAsync(EncryptionType.Dh);
+        var collection = await svc.GetDefaultCollectionAsync()
+            ?? throw new InvalidOperationException(
+                "No default collection available. Unlock the keyring first.");
+        return new LinuxSecretServiceProvider(svc, collection);
+    }
+
     public string Name => "Linux-SecretService";
 
     public async ValueTask<bool> IsAvailableAsync()
@@ -12,7 +30,8 @@ public class LinuxSecretServiceProvider : ISecretStoreProvider
         if (!OperatingSystem.IsLinux()) return false;
         try
         {
-            using var conn = new DBusConnection(DBusAddress.Session!);
+            if(DBusAddress.Session is null) return false;
+            using var conn = new DBusConnection(DBusAddress.Session);
             await conn.ConnectAsync();
             var services = await conn.ListServicesAsync();
             return services.Contains("org.freedesktop.secrets");
@@ -20,65 +39,31 @@ public class LinuxSecretServiceProvider : ISecretStoreProvider
         catch { return false; }
     }
 
-    // All set in EnsureInitializedAsync — guaranteed non-null after.
-    private SecretService svc = null!;
-    private Collection collection = null!;
-    private bool initialized;
-    private readonly SemaphoreSlim initLock = new(1, 1);
-
-    private async Task EnsureInitializedAsync()
-    {
-        if (initialized) return;
-
-        await initLock.WaitAsync();
-        try
-        {
-            if (initialized) return;
-
-            svc = await SecretService.ConnectAsync(EncryptionType.Dh);
-            collection = await svc.GetDefaultCollectionAsync()
-                ?? throw new InvalidOperationException(
-                    "No default collection available. Unlock the keyring first.");
-            initialized = true;
-        }
-        finally { initLock.Release(); }
-    }
-
     public async Task StoreAsync(string entryName, byte[] data)
     {
         ArgumentNullException.ThrowIfNull(entryName);
         ArgumentNullException.ThrowIfNull(data);
-        await EnsureInitializedAsync();
-
         await collection.CreateItemAsync(
             $"sstore: {entryName}",
             new Dictionary<string, string> { ["service"] = "sstore", ["entry"] = entryName },
-            data,
-            "application/octet-stream",
-            replace: true);
+            data, "application/octet-stream", replace: true);
     }
 
     public async Task<byte[]?> RetrieveAsync(string entryName)
     {
         ArgumentNullException.ThrowIfNull(entryName);
-        await EnsureInitializedAsync();
-
         var items = await collection.SearchItemsAsync(
             new Dictionary<string, string> { ["service"] = "sstore", ["entry"] = entryName });
-        if (items.Count() == 0) return null;
-
+        if (items.Length == 0) return null;
         return await items[0].GetSecretAsync();
     }
 
     public async Task<bool> DeleteAsync(string entryName)
     {
         ArgumentNullException.ThrowIfNull(entryName);
-        await EnsureInitializedAsync();
-
         var items = await collection.SearchItemsAsync(
             new Dictionary<string, string> { ["service"] = "sstore", ["entry"] = entryName });
-        if (items.Count() == 0) return false;
-
+        if (items.Length == 0) return false;
         await items[0].DeleteAsync();
         return true;
     }
@@ -86,10 +71,8 @@ public class LinuxSecretServiceProvider : ISecretStoreProvider
     public async Task<bool> ContainsAsync(string entryName)
     {
         ArgumentNullException.ThrowIfNull(entryName);
-        await EnsureInitializedAsync();
-
         var items = await collection.SearchItemsAsync(
             new Dictionary<string, string> { ["service"] = "sstore", ["entry"] = entryName });
-        return items.Count() != 0;
+        return items.Length != 0;
     }
 }

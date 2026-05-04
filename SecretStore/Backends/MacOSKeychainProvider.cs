@@ -8,6 +8,11 @@ namespace SecretStore.Backends;
 /// </summary>
 public partial class MacOSKeychainProvider : ISecretStoreProvider
 {
+    private MacOSKeychainProvider() { }
+
+    public static Task<ISecretStoreProvider> CreateAsync() =>
+        Task.FromResult<ISecretStoreProvider>(new MacOSKeychainProvider());
+
     private const string SecurityFramework = "/System/Library/Frameworks/Security.framework/Security";
 
     private const int ErrSecSuccess = 0;
@@ -19,17 +24,16 @@ public partial class MacOSKeychainProvider : ISecretStoreProvider
 
     public Task StoreAsync(string entryName, byte[] data)
     {
-        // Delete existing entry first to handle overwrite (errSecDuplicateItem)
         if (FindItem(entryName, out var existingRef))
             SecKeychainItemDelete(existingRef);
 
         var rc = SecKeychainAddGenericPassword(
-            IntPtr.Zero,                    // default keychain
-            (uint)"sstore".Length,          // service name length
+            IntPtr.Zero,
+            (uint)"sstore".Length,
             "sstore",
-            (uint)entryName.Length,         // account name length
+            (uint)entryName.Length,
             entryName,
-            (uint)data.Length,              // password length
+            (uint)data.Length,
             data,
             out var itemRef);
 
@@ -80,7 +84,6 @@ public partial class MacOSKeychainProvider : ISecretStoreProvider
 
     public Task<bool> DeleteAsync(string entryName)
     {
-        // Find the item first, then delete it
         var rc = SecKeychainFindGenericPassword(
             IntPtr.Zero,
             (uint)"sstore".Length,
@@ -118,9 +121,6 @@ public partial class MacOSKeychainProvider : ISecretStoreProvider
     public async Task<bool> ContainsAsync(string entryName) =>
         await RetrieveAsync(entryName) is not null;
 
-    // ── P/Invoke ───────────────────────────────────────────────────────────
-
-    /// <summary>Add a generic password to the Keychain.</summary>
     [LibraryImport(SecurityFramework, StringMarshalling = StringMarshalling.Utf8)]
     private static partial int SecKeychainAddGenericPassword(
         IntPtr keychain,
@@ -132,7 +132,6 @@ public partial class MacOSKeychainProvider : ISecretStoreProvider
         [In] byte[] passwordData,
         out IntPtr itemRef);
 
-    /// <summary>Find a generic password in the Keychain.</summary>
     [LibraryImport(SecurityFramework, StringMarshalling = StringMarshalling.Utf8)]
     private static partial int SecKeychainFindGenericPassword(
         IntPtr keychain,
@@ -144,21 +143,16 @@ public partial class MacOSKeychainProvider : ISecretStoreProvider
         out IntPtr passwordData,
         out IntPtr itemRef);
 
-    /// <summary>Delete a Keychain item.</summary>
     [LibraryImport(SecurityFramework)]
     private static partial int SecKeychainItemDelete(IntPtr itemRef);
 
-    /// <summary>Free content returned by SecKeychainFindGenericPassword.</summary>
     [LibraryImport(SecurityFramework)]
     private static partial void SecKeychainItemFreeContent(
         IntPtr attrList,
         IntPtr data);
 
-    /// <summary>Release a CoreFoundation object (used for SecKeychainItemRef).</summary>
     [LibraryImport("/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation")]
     private static partial void CFRelease(IntPtr cf);
-
-    // ── Helpers ────────────────────────────────────────────────────────────
 
     private static bool FindItem(string entryName, out IntPtr itemRef)
     {
@@ -180,7 +174,6 @@ public partial class MacOSKeychainProvider : ISecretStoreProvider
 
     private static string SecurityErrorMessage(int status)
     {
-        // Common Security.framework error codes
         return status switch
         {
             ErrSecSuccess => "Success",

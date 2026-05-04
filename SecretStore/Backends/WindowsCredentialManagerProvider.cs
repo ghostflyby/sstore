@@ -5,6 +5,11 @@ namespace SecretStore.Backends;
 /// <summary>Windows Credential Manager backend via P/Invoke.</summary>
 public partial class WindowsCredentialManagerProvider : ISecretStoreProvider
 {
+    private WindowsCredentialManagerProvider() { }
+
+    public static Task<ISecretStoreProvider> CreateAsync() =>
+        Task.FromResult<ISecretStoreProvider>(new WindowsCredentialManagerProvider());
+
     public string Name => "Windows-CredentialManager";
     public ValueTask<bool> IsAvailableAsync() =>
         ValueTask.FromResult(RuntimeInformation.IsOSPlatform(OSPlatform.Windows));
