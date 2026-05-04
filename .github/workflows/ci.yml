@@ -32,8 +32,8 @@ jobs:
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y -qq \
-            dbus gnome-keyring \
-            kwalletmanager
+            dbus dbus-x11 gnome-keyring \
+            libkf5wallet-bin
 
           # Start system D-Bus daemon
           sudo mkdir -p /run/dbus
@@ -48,7 +48,7 @@ jobs:
           echo "" | gnome-keyring-daemon --unlock --components=secrets 2>/dev/null || true
 
           # Start KWallet daemon and create test wallet
-          /usr/lib/x86_64-linux-gnu/libexec/kf5/kwalletd5 --fork \
+          /usr/bin/kwalletd5 --fork \
             2>/dev/null || true
           kwallet-query --create sstore --password "" 2>/dev/null || true
           sleep 2
