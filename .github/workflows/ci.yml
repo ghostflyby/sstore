@@ -26,19 +26,32 @@ jobs:
         with:
           dotnet-version: 10.0.x
 
-      # ── Linux: start dbus + gnome-keyring for libsecret tests ────
-      - name: Setup D-Bus and GNOME Keyring (Linux)
+      # ── Linux: start dbus + secret services for backend tests ────
+      - name: Setup D-Bus and Secret Services (Linux)
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y -qq dbus gnome-keyring
+          sudo apt-get install -y -qq \
+            dbus gnome-keyring \
+            kwalletmanager kwallet-query
+
+          # Start system D-Bus daemon
           sudo mkdir -p /run/dbus
           sudo dbus-daemon --system --fork 2>/dev/null || true
+
+          # Start session D-Bus
           dbus-launch --sh-syntax > /tmp/dbus.env
           source /tmp/dbus.env
           echo "DBUS_SESSION_BUS_ADDRESS=$DBUS_SESSION_BUS_ADDRESS" >> $GITHUB_ENV
+
+          # Unlock GNOME Keyring (for libsecret/org.freedesktop.secrets)
           echo "" | gnome-keyring-daemon --unlock --components=secrets 2>/dev/null || true
-          sleep 1
+
+          # Start KWallet daemon and create test wallet
+          /usr/lib/x86_64-linux-gnu/libexec/kf5/kwalletd5 --fork \
+            2>/dev/null || true
+          kwallet-query --create sstore --password "" 2>/dev/null || true
+          sleep 2
 
       - name: Restore
         run: dotnet restore
