@@ -1,43 +1,10 @@
-using Tmds.DBus;
+using Tmds.DBus.Protocol;
 
 namespace SecretStore.Backends;
 
-// ── D-Bus interfaces for org.freedesktop.secrets ────────────────────────
-
-[DBusInterface("org.freedesktop.Secret.Service")]
-internal interface ISecretService : IDBusObject
-{
-    Task<(ObjectPath Result, object Output)> OpenSessionAsync(string algorithm, object input);
-    Task<ObjectPath> ReadAliasAsync(string name);
-    Task<(ObjectPath[] Items, ObjectPath Prompt)> SearchItemsAsync(IDictionary<string, string> attributes);
-    Task<(ObjectPath Collection, ObjectPath Prompt)> CreateCollectionAsync(IDictionary<string, object> properties, string alias);
-}
-
-[DBusInterface("org.freedesktop.Secret.Collection")]
-internal interface ISecretCollection : IDBusObject
-{
-    Task<(ObjectPath Item, ObjectPath Prompt)> CreateItemAsync(
-        IDictionary<string, object> properties,
-        (ObjectPath Session, byte[] Value, string ContentType, byte[] Parameters) secret,
-        bool replace);
-    Task<(ObjectPath[] Items, ObjectPath Prompt)> SearchItemsAsync(IDictionary<string, string> attributes);
-    Task<ObjectPath> DeleteAsync();
-}
-
-[DBusInterface("org.freedesktop.Secret.Item")]
-internal interface ISecretItem : IDBusObject
-{
-    Task<(ObjectPath Session, byte[] Value, string ContentType, byte[] Parameters)> GetSecretAsync(ObjectPath session);
-    Task<ObjectPath> DeleteAsync();
-}
-
-// ── Provider ────────────────────────────────────────────────────────────
-
 /// <summary>
 /// Linux Secret Service backend via D-Bus (<c>org.freedesktop.secrets</c>).
-/// Uses Tmds.DBus for direct D-Bus access instead of the secret-tool CLI.
-/// Supports GNOME Keyring / libsecret and any service implementing the
-/// freedesktop.org Secret Service specification.
+/// Uses Tmds.DBus.Protocol with generated proxies (Tmds.DBus.Generator).
 /// </summary>
 public class LinuxSecretServiceProvider : ISecretStoreProvider
 {
@@ -47,36 +14,30 @@ public class LinuxSecretServiceProvider : ISecretStoreProvider
     public string Name => "Linux-DBus";
     public bool IsAvailable => OperatingSystem.IsLinux();
 
-    private Connection? _connection;
-    private ISecretService? _service;
-    private ObjectPath? _session;
-    private readonly SemaphoreSlim _initLock = new(1, 1);
+    private DBusConnection? connection;
+    private Service? service;
+    private ObjectPath session;
+    private readonly SemaphoreSlim initLock = new(1, 1);
 
     private async Task EnsureInitializedAsync()
     {
-        if (_service is not null)
+        if (service is not null)
             return;
 
-        await _initLock.WaitAsync();
+        await initLock.WaitAsync();
         try
         {
-            if (_service is not null)
+            if (service is not null)
                 return;
 
-            var address = Address.Session
-                ?? throw new InvalidOperationException(
-                    "D-Bus session bus address not found. Is DBUS_SESSION_BUS_ADDRESS set?");
-
-            _connection = new Connection(address);
-            await _connection.ConnectAsync();
-
-            _service = _connection.CreateProxy<ISecretService>(BusName, ServicePath);
-            var (result, _) = await _service.OpenSessionAsync("plain", "");
-            _session = result;
+            connection = DBusConnection.Session;
+            service = new Service(connection, BusName, ServicePath.ToString());
+            var (result, _) = await service.OpenSessionAsync("plain", default(VariantValue));
+            session = result;
         }
         finally
         {
-            _initLock.Release();
+            initLock.Release();
         }
     }
 
@@ -84,49 +45,45 @@ public class LinuxSecretServiceProvider : ISecretStoreProvider
     {
         ArgumentNullException.ThrowIfNull(entryName);
         ArgumentNullException.ThrowIfNull(data);
-
         await EnsureInitializedAsync();
-        var collectionPath = await GetOrCreateDefaultCollectionAsync();
-        var collection = _connection!.CreateProxy<ISecretCollection>(BusName, collectionPath);
 
-        var properties = new Dictionary<string, object>
+        var collectionPath = await GetOrCreateDefaultCollectionAsync();
+        var collection = new Collection(connection!, BusName, collectionPath.ToString());
+
+        var properties = new Dictionary<string, VariantValue>
         {
-            ["org.freedesktop.Secret.Item.Label"] = $"sstore: {entryName}",
-            ["org.freedesktop.Secret.Item.Attributes"] = new Dictionary<string, string>
-            {
-                ["service"] = "sstore",
-                ["entry"] = entryName
-            }
+            ["org.freedesktop.Secret.Item.Label"] = $"sstore: {entryName}"
         };
 
-        var secret = (_session!.Value, data, "application/octet-stream", Array.Empty<byte>());
+        // D-Bus struct (oayays): (ObjectPath session, byte[] value, byte[] parameters, string content_type)
+        var secret = (_session: session, data, Array.Empty<byte>(), "application/octet-stream");
         await collection.CreateItemAsync(properties, secret, replace: true);
     }
 
     public async Task<byte[]?> RetrieveAsync(string entryName)
     {
         ArgumentNullException.ThrowIfNull(entryName);
-
         await EnsureInitializedAsync();
+
         var items = await SearchItemsInternalAsync(entryName);
         if (items.Length == 0)
             return null;
 
-        var item = _connection!.CreateProxy<ISecretItem>(BusName, items[0]);
-        var secret = await item.GetSecretAsync(_session!.Value);
-        return secret.Value;
+        var item = new Item(connection!, BusName, items[0].ToString());
+        var (_, value, _, _) = await item.GetSecretAsync(session);
+        return value;
     }
 
     public async Task<bool> DeleteAsync(string entryName)
     {
         ArgumentNullException.ThrowIfNull(entryName);
-
         await EnsureInitializedAsync();
+
         var items = await SearchItemsInternalAsync(entryName);
         if (items.Length == 0)
             return false;
 
-        var item = _connection!.CreateProxy<ISecretItem>(BusName, items[0]);
+        var item = new Item(connection!, BusName, items[0].ToString());
         await item.DeleteAsync();
         return true;
     }
@@ -134,8 +91,8 @@ public class LinuxSecretServiceProvider : ISecretStoreProvider
     public async Task<bool> ContainsAsync(string entryName)
     {
         ArgumentNullException.ThrowIfNull(entryName);
-
         await EnsureInitializedAsync();
+
         var items = await SearchItemsInternalAsync(entryName);
         return items.Length > 0;
     }
@@ -148,22 +105,22 @@ public class LinuxSecretServiceProvider : ISecretStoreProvider
             ["entry"] = entryName
         };
 
-        var (items, _) = await _service!.SearchItemsAsync(attributes);
+        var (items, _) = await service!.SearchItemsAsync(attributes);
         return items;
     }
 
     private async Task<ObjectPath> GetOrCreateDefaultCollectionAsync()
     {
-        var collectionPath = await _service!.ReadAliasAsync("default");
-        if (collectionPath != ObjectPath.Root)
+        var collectionPath = await service!.ReadAliasAsync("default");
+        if (collectionPath.ToString() != "/")
             return collectionPath;
 
-        var properties = new Dictionary<string, object>
+        var properties = new Dictionary<string, VariantValue>
         {
             ["org.freedesktop.Secret.Collection.Label"] = "sstore"
         };
 
-        var (newCollection, _) = await _service.CreateCollectionAsync(properties, "default");
+        var (newCollection, _) = await service.CreateCollectionAsync(properties, "default");
         return newCollection;
     }
 }

@@ -1,24 +1,11 @@
 using System.Text;
-using Tmds.DBus;
+using Tmds.DBus.Protocol;
 
 namespace SecretStore.Backends;
 
 /// <summary>
-/// Linux KWallet backend via direct D-Bus access to <c>org.kde.KWallet</c> using <c>Tmds.DBus</c>.
-/// Replaces the old kwallet-query CLI implementation.
-/// </summary>
-[DBusInterface("org.kde.KWallet")]
-public interface IKWallet : IDBusObject
-{
-    Task<long> OpenAsync(string wallet, long wId, string appname);
-    Task<long> WritePasswordAsync(long handle, string folder, string entryName, string password, string appname);
-    Task<string> ReadPasswordAsync(long handle, string folder, string entryName, string appname);
-    Task<long> RemoveEntryAsync(long handle, string folder, string entryName, string appname);
-    Task<long> CloseAsync(long handle, bool force);
-}
-
-/// <summary>
-/// Linux KWallet backend via D-Bus (org.kde.KWallet).
+/// Linux KWallet backend via direct D-Bus access to <c>org.kde.KWallet</c> using
+/// <c>Tmds.DBus.Protocol</c> with generated proxies (Tmds.DBus.Generator).
 /// Supports both KDE 5 (kwalletd5) and KDE 6 (kwalletd6).
 /// </summary>
 public class LinuxKWalletProvider : ISecretStoreProvider
@@ -30,7 +17,7 @@ public class LinuxKWalletProvider : ISecretStoreProvider
     private static readonly string[] KWalletServices =
         ["org.kde.kwalletd5", "org.kde.kwalletd6"];
 
-    private static Connection? _connection;
+    private static DBusConnection? _connection;
     private static readonly Lock Lock = new();
 
     public string Name => "Linux-KWallet";
@@ -43,10 +30,9 @@ public class LinuxKWalletProvider : ISecretStoreProvider
             try
             {
                 var conn = GetConnection();
-                if (KWalletServices.Any(svc => conn.IsServiceActiveAsync(svc).GetAwaiter().GetResult()))
-                {
+                var services = conn.ListServicesAsync().GetAwaiter().GetResult();
+                if (KWalletServices.Any(svc => services.Contains(svc)))
                     return true;
-                }
             }
             catch
             {
@@ -56,39 +42,30 @@ public class LinuxKWalletProvider : ISecretStoreProvider
         }
     }
 
-    private static Connection GetConnection()
+    private static DBusConnection GetConnection()
     {
-        if (_connection == null)
+        if (_connection != null) return _connection;
+        lock (Lock)
         {
-            lock (Lock)
-            {
-                if (_connection == null)
-                {
-                    var address = Address.Session
-                        ?? throw new InvalidOperationException(
-                            "D-Bus session bus address not found. Is DBUS_SESSION_BUS_ADDRESS set?");
-                    var conn = new Connection(address);
-                    conn.ConnectAsync().GetAwaiter().GetResult();
-                    _connection = conn;
-                }
-            }
+            _connection ??= DBusConnection.Session;
         }
         return _connection;
     }
 
-    private static async Task<IKWallet> GetWalletAsync()
+    private static async Task<KWallet> GetWalletAsync()
     {
         var conn = GetConnection();
+        var services = await conn.ListServicesAsync();
         foreach (var svc in KWalletServices)
         {
-            if (await conn.IsServiceActiveAsync(svc))
-                return conn.CreateProxy<IKWallet>(svc, KWalletObjectPath);
+            if (services.Contains(svc))
+                return new KWallet(conn, svc, KWalletObjectPath);
         }
         throw new InvalidOperationException("No KWallet D-Bus service is available. "
             + "Make sure KDE Wallet (kwalletd5 or kwalletd6) is running.");
     }
 
-    private static async Task<long> OpenWalletAsync(IKWallet wallet)
+    private static async Task<int> OpenWalletAsync(KWallet wallet)
     {
         var handle = await wallet.OpenAsync(WalletName, 0, "sstore");
         if (handle < 0)
@@ -118,8 +95,8 @@ public class LinuxKWalletProvider : ISecretStoreProvider
 
     public async Task<byte[]?> RetrieveAsync(string entryName)
     {
-        IKWallet wallet;
-        long handle;
+        KWallet wallet;
+        int handle;
         try
         {
             wallet = await GetWalletAsync();
