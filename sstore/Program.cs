@@ -1,5 +1,13 @@
 using System.CommandLine;
+using System.Text.Json;
+using System.Text.Json.Serialization;
 using SecretStore;
+
+// ── AOT-safe JSON options ─────────────────────────────────────────────────
+var jsonOptions = new JsonSerializerOptions
+{
+    TypeInfoResolver = SstoreJsonContext.Default
+};
 
 // ── Build CLI ──────────────────────────────────────────────────────────────
 var root = new RootCommand("Cross-platform secret key-value store");
@@ -34,7 +42,7 @@ initCmd.SetAction(async _ =>
                        "No platform secret-store backend available. " +
                        "Ensure you're on a supported OS with a desktop session.");
 
-    var mgr = new StoreManager(provider);
+    var mgr = new StoreManager(provider, jsonOptions);
 
     if (await mgr.IsInitializedAsync())
     {
@@ -127,7 +135,7 @@ infoCmd.SetAction(async _ =>
         return 1;
     }
 
-    var mgr = new StoreManager(provider);
+    var mgr = new StoreManager(provider, jsonOptions);
     var initialized = await mgr.IsInitializedAsync();
 
     Console.WriteLine($"Backend:      {provider.Name}");
@@ -153,7 +161,7 @@ async Task<(StoreManager? Manager, int ExitCode)> OpenStoreAsync()
         return (null, 1);
     }
 
-    var mgr = new StoreManager(provider);
+    var mgr = new StoreManager(provider, jsonOptions);
     if (!await mgr.IsInitializedAsync())
     {
         Console.Error.WriteLine("Store not initialized. Run 'sstore init' first.");
@@ -165,3 +173,7 @@ async Task<(StoreManager? Manager, int ExitCode)> OpenStoreAsync()
 }
 
 return await root.Parse(args).InvokeAsync();
+
+// ── Source-generated JSON context for AOT ─────────────────────────────────
+[JsonSerializable(typeof(Dictionary<string, string>))]
+internal partial class SstoreJsonContext : JsonSerializerContext;

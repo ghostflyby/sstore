@@ -4,7 +4,7 @@ using System.Text.Json;
 namespace SecretStore;
 
 /// <summary>Coordinates vault-backed encrypted store lifecycle and CRUD.</summary>
-public class StoreManager(ISecretStoreProvider vault, JsonSerializerOptions? jsonOptions = null)
+public class StoreManager(ISecretStoreProvider vault, JsonSerializerOptions jsonOptions)
 {
     private static readonly string StoreDir = Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),

@@ -19,11 +19,11 @@ public class EncryptedJsonStore
     /// Optional JSON serializer options (e.g. with a source-generated context for NativeAOT compatibility).
     /// Falls back to a reflection-based default when null.
     /// </param>
-    public EncryptedJsonStore(string filePath, JsonSerializerOptions? jsonOptions = null)
+    public EncryptedJsonStore(string filePath, JsonSerializerOptions jsonOptions)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(filePath);
         this.filePath = filePath;
-        this.jsonOptions = jsonOptions ?? JsonSerializerOptions.Default;
+        this.jsonOptions = jsonOptions;
     }
 
     public bool Exists => File.Exists(filePath);
@@ -48,8 +48,8 @@ public class EncryptedJsonStore
 
         var json = Encoding.UTF8.GetString(plaintext);
         entries = JsonSerializer.Deserialize(json, typeof(Dictionary<string, string>), jsonOptions)
-                   as Dictionary<string, string>
-                   ?? new Dictionary<string, string>(StringComparer.Ordinal);
+                      as Dictionary<string, string>
+                  ?? new Dictionary<string, string>(StringComparer.Ordinal);
     }
 
     public async Task SaveAsync(byte[] key)

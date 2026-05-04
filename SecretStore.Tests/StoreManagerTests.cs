@@ -1,3 +1,4 @@
+using System.Text.Json;
 using SecretStore.Tests.Fakes;
 
 namespace SecretStore.Tests;
@@ -8,6 +9,11 @@ public class StoreManagerTests : IDisposable
     private readonly InMemoryVaultProvider vault;
     private readonly StoreManager manager;
 
+    private static readonly JsonSerializerOptions TestJsonOptions = new()
+    {
+        TypeInfoResolver = MyJsonContext.Default
+    };
+
     private static readonly string StorePath = Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),
         ".sstore", "store.enc");
@@ -16,7 +22,7 @@ public class StoreManagerTests : IDisposable
     {
         CleanStore();
         vault = new InMemoryVaultProvider();
-        manager = new StoreManager(vault);
+        manager = new StoreManager(vault, TestJsonOptions);
     }
 
     public void Dispose()
@@ -162,7 +168,7 @@ public class StoreManagerTests : IDisposable
         await manager.InitializeAsync();
         await manager.SetAsync("persist-me", "yes");
 
-        var mgr2 = new StoreManager(vault);
+        var mgr2 = new StoreManager(vault, TestJsonOptions);
         Assert.AreEqual("yes", await mgr2.GetAsync("persist-me"));
     }
 
@@ -180,6 +186,6 @@ public class StoreManagerTests : IDisposable
     public void Constructor_throws_on_null_vault()
     {
         // ReSharper disable once NullableWarningSuppressionIsUsed
-        Assert.ThrowsExactly<ArgumentNullException>(() => _ = new StoreManager(null!));
+        Assert.ThrowsExactly<ArgumentNullException>(() => _ = new StoreManager(null!, TestJsonOptions));
     }
 }
