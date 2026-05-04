@@ -9,6 +9,7 @@ public class LinuxSecretServiceProvider : ISecretStoreProvider
     private const string BusName = "org.freedesktop.secrets";
     private static readonly ObjectPath ServicePath = new("/org/freedesktop/secrets");
     private const string CollectionLabel = "sstore";
+    private const string CollectionAlias = "sstore";
 
     private static readonly byte[] OakleyGroup2Prime = Convert.FromHexString(
         "FFFFFFFFFFFFFFFFC90FDAA22168C234C4C6628B80DC1CD1" +
@@ -64,7 +65,7 @@ public class LinuxSecretServiceProvider : ISecretStoreProvider
             await connection.ConnectAsync();
             service = new Service(connection, BusName, ServicePath.ToString());
 
-            // DH key exchange with Oakley Group 2
+            // DH key exchange
             var p = new BigInteger(OakleyGroup2Prime, isUnsigned: true, isBigEndian: true);
             var g = new BigInteger(2);
 
@@ -90,13 +91,22 @@ public class LinuxSecretServiceProvider : ISecretStoreProvider
             var sharedBytes = EncodeBigEndianFixed(shared, 128);
             aesKey = SHA256.HashData(sharedBytes).AsSpan(0, 16).ToArray();
 
-            // Create or retrieve the sstore collection
-            var properties = new Dictionary<string, VariantValue>
+            // Get or create collection using our own alias
+            var aliasPath = await service.ReadAliasAsync(CollectionAlias);
+            if (aliasPath.ToString() != "/")
             {
-                ["org.freedesktop.Secret.Collection.Label"] = CollectionLabel
-            };
-            var (collPath, _) = await service.CreateCollectionAsync(properties, "default");
-            collectionPath = collPath;
+                collectionPath = aliasPath;
+            }
+            else
+            {
+                var properties = new Dictionary<string, VariantValue>
+                {
+                    ["org.freedesktop.Secret.Collection.Label"] = CollectionLabel
+                };
+                var (collPath, _) = await service.CreateCollectionAsync(
+                    properties, CollectionAlias);
+                collectionPath = collPath;
+            }
         }
         finally
         {
