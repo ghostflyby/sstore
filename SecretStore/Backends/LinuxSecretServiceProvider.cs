@@ -20,21 +20,26 @@ public class LinuxSecretServiceProvider : ISecretStoreProvider
         catch { return false; }
     }
 
-    private SecretService? svc;
-    private Collection? collection;
+    // All set in EnsureInitializedAsync — guaranteed non-null after.
+    private SecretService svc = null!;
+    private Collection collection = null!;
+    private bool initialized;
     private readonly SemaphoreSlim initLock = new(1, 1);
 
     private async Task EnsureInitializedAsync()
     {
-        if (svc is not null && collection is not null) return;
+        if (initialized) return;
 
         await initLock.WaitAsync();
         try
         {
-            if (svc is not null && collection is not null) return;
+            if (initialized) return;
 
             svc = await SecretService.ConnectAsync(EncryptionType.Dh);
-            collection = await svc.GetDefaultCollectionAsync();
+            collection = await svc.GetDefaultCollectionAsync()
+                ?? throw new InvalidOperationException(
+                    "No default collection available. Unlock the keyring first.");
+            initialized = true;
         }
         finally { initLock.Release(); }
     }
@@ -45,7 +50,7 @@ public class LinuxSecretServiceProvider : ISecretStoreProvider
         ArgumentNullException.ThrowIfNull(data);
         await EnsureInitializedAsync();
 
-        await collection!.CreateItemAsync(
+        await collection.CreateItemAsync(
             $"sstore: {entryName}",
             new Dictionary<string, string> { ["service"] = "sstore", ["entry"] = entryName },
             data,
@@ -58,9 +63,9 @@ public class LinuxSecretServiceProvider : ISecretStoreProvider
         ArgumentNullException.ThrowIfNull(entryName);
         await EnsureInitializedAsync();
 
-        var items = await collection!.SearchItemsAsync(
+        var items = await collection.SearchItemsAsync(
             new Dictionary<string, string> { ["service"] = "sstore", ["entry"] = entryName });
-        if (items.Length == 0) return null;
+        if (items.Count() == 0) return null;
 
         return await items[0].GetSecretAsync();
     }
@@ -70,9 +75,9 @@ public class LinuxSecretServiceProvider : ISecretStoreProvider
         ArgumentNullException.ThrowIfNull(entryName);
         await EnsureInitializedAsync();
 
-        var items = await collection!.SearchItemsAsync(
+        var items = await collection.SearchItemsAsync(
             new Dictionary<string, string> { ["service"] = "sstore", ["entry"] = entryName });
-        if (items.Length == 0) return false;
+        if (items.Count() == 0) return false;
 
         await items[0].DeleteAsync();
         return true;
@@ -83,8 +88,8 @@ public class LinuxSecretServiceProvider : ISecretStoreProvider
         ArgumentNullException.ThrowIfNull(entryName);
         await EnsureInitializedAsync();
 
-        var items = await collection!.SearchItemsAsync(
+        var items = await collection.SearchItemsAsync(
             new Dictionary<string, string> { ["service"] = "sstore", ["entry"] = entryName });
-        return items.Length != 0;
+        return items.Count() != 0;
     }
 }
