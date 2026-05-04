@@ -12,24 +12,32 @@ Cross-platform secret key-value store.
 ```
 sstore.slnx
 ├── SecretStore/                     # net10.0 class library
-│   ├── ISecretStoreProvider.cs       — Platform vault abstraction
-│   ├── BackendFactory.cs             — Provider registry + auto-detect
-│   ├── EncryptedJsonStore.cs         — AES-256-GCM + JSON file store
-│   ├── StoreManager.cs               — High-level lifecycle + CRUD
+│   ├── ISecretStoreProvider.cs
+│   ├── BackendFactory.cs
+│   ├── EncryptedJsonStore.cs
+│   ├── StoreManager.cs
 │   └── Backends/
 │       ├── MacOSKeychainProvider.cs           — macOS `security` CLI
 │       ├── WindowsCredentialManagerProvider.cs  — P/Invoke → advapi32
 │       ├── LinuxSecretServiceProvider.cs        — secret-tool CLI
 │       └── LinuxKWalletProvider.cs              — kwallet-query CLI
 │
+├── SecretStore.Tests/              # net10.0 (MTP + MSTest 3.x)
+│   ├── EncryptedJsonStoreTests.cs
+│   ├── BackendFactoryTests.cs
+│   ├── StoreManagerTests.cs
+│   └── Fakes/
+│       └── InMemoryVaultProvider.cs
+│
 └── sstore/                         # net10.0 CLI (NativeAOT)
-    └── Program.cs                   — System.CommandLine commands
+    └── Program.cs
 ```
 
-## Build
+## Build & Test
 
 ```bash
 dotnet build
+dotnet run --project SecretStore.Tests   # MTP runner (not dotnet test)
 dotnet run --project sstore -- --help
 ```
 
@@ -38,12 +46,15 @@ dotnet run --project sstore -- --help
 ### Option B: Master key in vault + encrypted local store
 - Platform vault stores one 256-bit master key.
 - `~/.sstore/store.enc` holds AES-256-GCM encrypted JSON (nonce || ciphertext || tag).
-- Enables fast listing, export/import, no vault entry limits.
 
 ### macOS TFM avoided
-- `net10.0-macos` forces `.app` bundle (native binary has hard-coded dyld paths
-  into `Contents/MonoBundle/`). macOS backend uses `/usr/bin/security` CLI from
-  a plain `net10.0` process — no macOS-specific APIs needed.
+- `net10.0-macos` always produces `.app` bundle (hard-coded dyld paths).
+- macOS backend uses `/usr/bin/security` CLI from plain `net10.0` — no macOS-specific APIs.
+
+### Testing: MSTest + Microsoft.Testing.Platform
+- Uses MSTest 3.x with `EnableMSTestRunner=true` (native MTP runner).
+- `dotnet test` is incompatible with MTP; use `dotnet run --project SecretStore.Tests`.
+- In-memory vault (`InMemoryVaultProvider`) for StoreManager tests.
 
 ### Platform Backend Selection
 1. **macOS** → `MacOSKeychainProvider` (shell `/usr/bin/security`)
@@ -82,7 +93,5 @@ sstore info              — show backend, store path, initialized state, entry 
 
 - **macOS Keychain write access**: `security add-generic-password` may return
   `errSecAuthFailed` (exit 161) if terminal hasn't been granted Keychain access.
-  Fix: `security unlock-keychain`, or grant access in Keychain Access.app.
 - **Linux backends**: Use `secret-tool` / `kwallet-query` shell commands.
-  Could be replaced with direct D-Bus calls.
-- **Windows backend**: Untested on actual Windows; P/Invoke signatures are standard.
+- **Windows backend**: Untested on actual Windows.

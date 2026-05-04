@@ -1,4 +1,5 @@
 <Solution>
   <Project Path="SecretStore/SecretStore.csproj" />
   <Project Path="sstore/sstore.csproj" />
+  <Project Path="SecretStore.Tests/SecretStore.Tests.csproj" />
 </Solution>
