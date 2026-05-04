@@ -4,18 +4,11 @@ using Tmds.DBus.Protocol;
 
 namespace SecretStore.Backends;
 
-/// <summary>
-/// Linux Secret Service backend via D-Bus (<c>org.freedesktop.secrets</c>).
-/// Uses Tmds.DBus.Protocol with generated proxies (Tmds.DBus.Generator).
-/// Implements dh-ietf1024-sha256-aes128-cbc-pkcs7 key exchange using
-/// BigInteger (portable, no platform DH API dependency).
-/// </summary>
 public class LinuxSecretServiceProvider : ISecretStoreProvider
 {
     private const string BusName = "org.freedesktop.secrets";
     private static readonly ObjectPath ServicePath = new("/org/freedesktop/secrets");
 
-    // Oakley Group 2 (RFC 2409, 1024-bit)
     private static readonly byte[] OakleyGroup2Prime = Convert.FromHexString(
         "FFFFFFFFFFFFFFFFC90FDAA22168C234C4C6628B80DC1CD1" +
         "29024E088A67CC74020BBEA63B139B22514A08798E3404DD" +
@@ -25,11 +18,31 @@ public class LinuxSecretServiceProvider : ISecretStoreProvider
         "FFFFFFFFFFFFFFFF");
 
     public string Name => "Linux-DBus";
-    public bool IsAvailable => OperatingSystem.IsLinux();
+
+    public bool IsAvailable
+    {
+        get
+        {
+            if (!OperatingSystem.IsLinux()) return false;
+            try
+            {
+                var address = DBusAddress.Session;
+                if (address is null) return false;
+                using var conn = new DBusConnection(address);
+                conn.ConnectAsync().GetAwaiter().GetResult();
+                var services = conn.ListServicesAsync().GetAwaiter().GetResult();
+                return services.Contains(BusName);
+            }
+            catch
+            {
+                return false;
+            }
+        }
+    }
 
     private DBusConnection? connection;
     private Service? service;
-    private byte[]? aesKey; // AES-128 key from DH handshake
+    private byte[]? aesKey;
     private ObjectPath session;
     private readonly SemaphoreSlim initLock = new(1, 1);
 
@@ -44,41 +57,34 @@ public class LinuxSecretServiceProvider : ISecretStoreProvider
             if (service is not null)
                 return;
 
-            connection = DBusConnection.Session;
+            var address = DBusAddress.Session!;
+            connection = new DBusConnection(address);
+            await connection.ConnectAsync();
             service = new Service(connection, BusName, ServicePath.ToString());
 
-            // ── DH key exchange with Oakley Group 2 ─────────────────
+            // DH key exchange with Oakley Group 2
             var p = new BigInteger(OakleyGroup2Prime, isUnsigned: true, isBigEndian: true);
             var g = new BigInteger(2);
 
-            // Generate private key (random, < p)
             Span<byte> privSpan = stackalloc byte[128];
             RandomNumberGenerator.Fill(privSpan);
-            privSpan[127] &= 0x7F; // ensure positive BigInteger
+            privSpan[127] &= 0x7F;
             var x = new BigInteger(privSpan, isUnsigned: true, isBigEndian: true);
             if (x >= p - 1) x %= (p - 1);
             if (x == 0) x = 1;
 
-            // Public key: y = g^x mod p
             var y = BigInteger.ModPow(g, x, p);
-
-            // Encode as 128-byte big-endian (pad to 1024 bits)
             var clientKey = EncodeBigEndianFixed(y, 128);
 
-            // Exchange keys via OpenSession
             var (sesPath, outputVar) = await service.OpenSessionAsync(
                 "dh-ietf1024-sha256-aes128-cbc-pkcs7",
                 VariantValue.Array(clientKey));
             session = sesPath;
 
-            // Server's public key
             var serverKey = outputVar.GetArray<byte>();
-
-            // Shared secret: s = server_y^x mod p
             var serverY = new BigInteger(serverKey, isUnsigned: true, isBigEndian: true);
             var shared = BigInteger.ModPow(serverY, x, p);
 
-            // AES-128 key = first 128 bits of SHA-256(shared_secret)
             var sharedBytes = EncodeBigEndianFixed(shared, 128);
             aesKey = SHA256.HashData(sharedBytes).AsSpan(0, 16).ToArray();
         }
@@ -110,7 +116,6 @@ public class LinuxSecretServiceProvider : ISecretStoreProvider
             }
         };
 
-        // (session, iv, encrypted_data, content_type)
         var secret = (session, iv, encrypted, "application/octet-stream");
         await collection.CreateItemAsync(properties, secret, replace: true);
     }
@@ -209,19 +214,14 @@ public class LinuxSecretServiceProvider : ISecretStoreProvider
         return result.ToArray();
     }
 
-    /// <summary>Encode a BigInteger as fixed-length big-endian bytes.</summary>
     private static byte[] EncodeBigEndianFixed(BigInteger value, int length)
     {
         var raw = value.ToByteArray(isUnsigned: true, isBigEndian: true);
         if (raw.Length == length)
             return raw;
-        if (raw.Length < length)
-        {
-            var padded = new byte[length];
-            Array.Copy(raw, 0, padded, length - raw.Length, raw.Length);
-            return padded;
-        }
-        // Trim leading zeros if longer (shouldn't happen for our use)
-        return raw[^length..];
+        if (raw.Length >= length) return raw[^length..];
+        var padded = new byte[length];
+        Array.Copy(raw, 0, padded, length - raw.Length, raw.Length);
+        return padded;
     }
 }
