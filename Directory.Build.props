@@ -1,5 +1,7 @@
 <Project>
     <PropertyGroup>
         <RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>
+        <!-- All CI platform RIDs so lock files are cross-platform consistent -->
+        <RuntimeIdentifiers>linux-x64;osx-arm64;win-x64</RuntimeIdentifiers>
     </PropertyGroup>
 </Project>
