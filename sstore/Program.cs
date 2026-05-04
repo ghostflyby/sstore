@@ -43,7 +43,7 @@ initCmd.SetAction(async _ =>
     }
 
     await mgr.InitializeAsync();
-    Console.WriteLine($"Initialized store at {mgr.StorePath}");
+    Console.WriteLine($"Initialized store at {StoreManager.StorePath}");
     Console.WriteLine($"Backend: {provider.Name}");
     return 0;
 });
@@ -131,7 +131,7 @@ infoCmd.SetAction(async _ =>
     var initialized = await mgr.IsInitializedAsync();
 
     Console.WriteLine($"Backend:      {provider.Name}");
-    Console.WriteLine($"Store path:   {mgr.StorePath}");
+    Console.WriteLine($"Store path:   {StoreManager.StorePath}");
     Console.WriteLine($"Initialized:  {initialized}");
 
     if (initialized)

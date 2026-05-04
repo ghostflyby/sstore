@@ -1,18 +1,11 @@
 namespace SecretStore.Tests;
 
 [TestClass]
-public class EncryptedJsonStoreTests
+public class EncryptedJsonStoreTests : IDisposable
 {
-    private string tempFile = "";
+    private readonly string tempFile = Path.Combine(Path.GetTempPath(), $"sstore_test_{Guid.NewGuid():n}.tmp");
 
-    [TestInitialize]
-    public void Setup()
-    {
-        tempFile = Path.Combine(Path.GetTempPath(), $"sstore_test_{Guid.NewGuid():n}.tmp");
-    }
-
-    [TestCleanup]
-    public void Cleanup()
+    public void Dispose()
     {
         if (File.Exists(tempFile))
             File.Delete(tempFile);
@@ -82,7 +75,7 @@ public class EncryptedJsonStoreTests
 
         var wrongKey = ZeroKey();
         wrongKey[0] = 0xAB;
-        await Assert.ThrowsExceptionAsync<AuthenticationTagMismatchException>(() =>
+        await Assert.ThrowsExactlyAsync<AuthenticationTagMismatchException>(() =>
             new EncryptedJsonStore(tempFile).LoadAsync(wrongKey));
     }
 
@@ -91,7 +84,7 @@ public class EncryptedJsonStoreTests
     [TestMethod]
     public async Task Load_throws_on_wrong_key_size()
     {
-        var ex = await Assert.ThrowsExceptionAsync<ArgumentException>(() =>
+        var ex = await Assert.ThrowsExactlyAsync<ArgumentException>(() =>
             new EncryptedJsonStore(tempFile).LoadAsync(new byte[16]));
         StringAssert.Contains(ex.Message, "32 bytes");
     }
@@ -99,7 +92,7 @@ public class EncryptedJsonStoreTests
     [TestMethod]
     public async Task Save_throws_on_wrong_key_size()
     {
-        var ex = await Assert.ThrowsExceptionAsync<ArgumentException>(() =>
+        var ex = await Assert.ThrowsExactlyAsync<ArgumentException>(() =>
             new EncryptedJsonStore(tempFile).SaveAsync(new byte[16]));
         StringAssert.Contains(ex.Message, "32 bytes");
     }
@@ -124,7 +117,7 @@ public class EncryptedJsonStoreTests
     public async Task Load_throws_on_too_small_file()
     {
         var key = ZeroKey();
-        await File.WriteAllBytesAsync(tempFile, new byte[] { 1, 2, 3 });
+        await File.WriteAllBytesAsync(tempFile, [1, 2, 3]);
         await Assert.ThrowsExactlyAsync<InvalidDataException>(() =>
             new EncryptedJsonStore(tempFile).LoadAsync(key));
     }

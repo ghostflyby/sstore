@@ -9,15 +9,15 @@ public class StoreManager(ISecretStoreProvider vault)
         Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),
         ".sstore");
 
-    private static readonly string StoreFile = Path.Combine(StoreDir, "store.enc");
     private const string MasterKeyName = "sstore-master-key";
 
-    private readonly EncryptedJsonStore store = new(StoreFile);
+    private readonly EncryptedJsonStore store = new(StorePath);
     private byte[]? masterKey;
 
     public ISecretStoreProvider Vault { get; } = vault ?? throw new ArgumentNullException(nameof(vault));
 
-    public string StorePath => StoreFile;
+    public static string StorePath { get; } = Path.Combine(StoreDir, "store.enc");
+
     public bool IsReady => masterKey is { Length: 32 };
 
     public async Task<bool> IsInitializedAsync() =>
@@ -41,8 +41,8 @@ public class StoreManager(ISecretStoreProvider vault)
     public async Task OpenAsync()
     {
         masterKey = await Vault.RetrieveAsync(MasterKeyName)
-                     ?? throw new InvalidOperationException(
-                         "Store is not initialized. Run 'sstore init' first.");
+                    ?? throw new InvalidOperationException(
+                        "Store is not initialized. Run 'sstore init' first.");
 
         if (store.Exists)
             await store.LoadAsync(masterKey);

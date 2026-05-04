@@ -3,25 +3,23 @@ using SecretStore.Tests.Fakes;
 namespace SecretStore.Tests;
 
 [TestClass]
-public class StoreManagerTests
+public class StoreManagerTests : IDisposable
 {
-    private InMemoryVaultProvider vault = null!;
-    private StoreManager manager = null!;
+    private readonly InMemoryVaultProvider vault;
+    private readonly StoreManager manager;
 
     private static readonly string StorePath = Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),
         ".sstore", "store.enc");
 
-    [TestInitialize]
-    public void Setup()
+    public StoreManagerTests()
     {
         CleanStore();
         vault = new InMemoryVaultProvider();
         manager = new StoreManager(vault);
     }
 
-    [TestCleanup]
-    public void Cleanup()
+    public void Dispose()
     {
         CleanStore();
     }
@@ -37,7 +35,7 @@ public class StoreManagerTests
     [TestMethod]
     public void StorePath_returns_default_path()
     {
-        StringAssert.EndsWith(manager.StorePath.Replace('\\', '/'), "/.sstore/store.enc");
+        StringAssert.EndsWith(StoreManager.StorePath.Replace('\\', '/'), "/.sstore/store.enc");
     }
 
     [TestMethod]
@@ -77,7 +75,7 @@ public class StoreManagerTests
     public async Task InitializeAsync_throws_if_already_initialized()
     {
         await manager.InitializeAsync();
-        var ex = await Assert.ThrowsExceptionAsync<InvalidOperationException>(
+        var ex = await Assert.ThrowsExactlyAsync<InvalidOperationException>(
             () => manager.InitializeAsync());
         StringAssert.Contains(ex.Message, "already initialized");
     }
@@ -171,7 +169,7 @@ public class StoreManagerTests
     [TestMethod]
     public async Task Get_throws_if_not_initialized()
     {
-        var ex = await Assert.ThrowsExceptionAsync<InvalidOperationException>(
+        var ex = await Assert.ThrowsExactlyAsync<InvalidOperationException>(
             () => manager.GetAsync("anything"));
         StringAssert.Contains(ex.Message, "not initialized");
     }
@@ -181,6 +179,6 @@ public class StoreManagerTests
     [TestMethod]
     public void Constructor_throws_on_null_vault()
     {
-        Assert.ThrowsException<ArgumentNullException>(() => new StoreManager(null!));
+        Assert.ThrowsExactly<ArgumentNullException>(() => _ = new StoreManager(null!));
     }
 }
