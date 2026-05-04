@@ -58,7 +58,5 @@ jobs:
       - name: Build
         run: dotnet build --no-restore -c Release
 
-      # SecretStore.Tests uses Microsoft.Testing.Platform (MTP) runner,
-      # not VSTest. Run directly via the auto-generated test executable.
       - name: Test
         run: dotnet run --project SecretStore.Tests --no-build -c Release
