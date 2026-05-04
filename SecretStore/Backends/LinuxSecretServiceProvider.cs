@@ -8,8 +8,6 @@ public class LinuxSecretServiceProvider : ISecretStoreProvider
 {
     private const string BusName = "org.freedesktop.secrets";
     private static readonly ObjectPath ServicePath = new("/org/freedesktop/secrets");
-    private const string CollectionLabel = "sstore";
-    private const string CollectionAlias = "sstore";
 
     private static readonly byte[] OakleyGroup2Prime = Convert.FromHexString(
         "FFFFFFFFFFFFFFFFC90FDAA22168C234C4C6628B80DC1CD1" +
@@ -35,10 +33,7 @@ public class LinuxSecretServiceProvider : ISecretStoreProvider
                 var services = conn.ListServicesAsync().GetAwaiter().GetResult();
                 return services.Contains(BusName);
             }
-            catch
-            {
-                return false;
-            }
+            catch { return false; }
         }
     }
 
@@ -51,14 +46,12 @@ public class LinuxSecretServiceProvider : ISecretStoreProvider
 
     private async Task EnsureInitializedAsync()
     {
-        if (service is not null)
-            return;
+        if (service is not null) return;
 
         await initLock.WaitAsync();
         try
         {
-            if (service is not null)
-                return;
+            if (service is not null) return;
 
             var address = DBusAddress.Session!;
             connection = new DBusConnection(address);
@@ -91,27 +84,40 @@ public class LinuxSecretServiceProvider : ISecretStoreProvider
             var sharedBytes = EncodeBigEndianFixed(shared, 128);
             aesKey = SHA256.HashData(sharedBytes).AsSpan(0, 16).ToArray();
 
-            // Get or create collection using our own alias
-            var aliasPath = await service.ReadAliasAsync(CollectionAlias);
-            if (aliasPath.ToString() != "/")
-            {
-                collectionPath = aliasPath;
-            }
-            else
-            {
-                var properties = new Dictionary<string, VariantValue>
-                {
-                    ["org.freedesktop.Secret.Collection.Label"] = CollectionLabel
-                };
-                var (collPath, _) = await service.CreateCollectionAsync(
-                    properties, CollectionAlias);
-                collectionPath = collPath;
-            }
+            // Get or create the default collection (gnome-keyring only supports 'default')
+            collectionPath = await GetOrCreateCollectionAsync();
         }
-        finally
+        finally { initLock.Release(); }
+    }
+
+    private async Task<ObjectPath> GetOrCreateCollectionAsync()
+    {
+        var aliasPath = await service!.ReadAliasAsync("default");
+
+        // If alias doesn't exist, create collection
+        if (aliasPath.ToString() == "/")
         {
-            initLock.Release();
+            var properties = new Dictionary<string, VariantValue>
+            {
+                ["org.freedesktop.Secret.Collection.Label"] = "sstore"
+            };
+            var (collPath, promptPath) = await service.CreateCollectionAsync(
+                properties, "default");
+            if (collPath.ToString() != "/")
+                return collPath;
+
+            // Collection creation requires a prompt — try to unlock existing default
+            throw new InvalidOperationException(
+                "Cannot create default collection: keyring locked. Unlock the keyring first.");
         }
+
+        // Default collection exists — unlock it if needed
+        var (unlocked, _) = await service.UnlockAsync(new[] { aliasPath });
+        if (unlocked.Length > 0)
+            return unlocked[0];
+
+        // Already unlocked (or Unlock returned the path)
+        return aliasPath;
     }
 
     public async Task StoreAsync(string entryName, byte[] data)
@@ -145,8 +151,7 @@ public class LinuxSecretServiceProvider : ISecretStoreProvider
         await EnsureInitializedAsync();
 
         var items = await SearchItemsInternalAsync(entryName);
-        if (items.Length == 0)
-            return null;
+        if (items.Length == 0) return null;
 
         var item = new Item(connection!, BusName, items[0].ToString());
         var (_, iv, encrypted, _) = await item.GetSecretAsync(session);
@@ -159,8 +164,7 @@ public class LinuxSecretServiceProvider : ISecretStoreProvider
         await EnsureInitializedAsync();
 
         var items = await SearchItemsInternalAsync(entryName);
-        if (items.Length == 0)
-            return false;
+        if (items.Length == 0) return false;
 
         var item = new Item(connection!, BusName, items[0].ToString());
         await item.DeleteAsync();
@@ -183,7 +187,6 @@ public class LinuxSecretServiceProvider : ISecretStoreProvider
             ["service"] = "sstore",
             ["entry"] = entryName
         };
-
         var (unlocked, _) = await service!.SearchItemsAsync(attributes);
         return unlocked;
     }
@@ -191,26 +194,19 @@ public class LinuxSecretServiceProvider : ISecretStoreProvider
     private static byte[] AesEncrypt(byte[] plaintext, byte[] key, byte[] iv)
     {
         using var aes = Aes.Create();
-        aes.Key = key;
-        aes.IV = iv;
-        aes.Mode = CipherMode.CBC;
-        aes.Padding = PaddingMode.PKCS7;
-
+        aes.Key = key; aes.IV = iv;
+        aes.Mode = CipherMode.CBC; aes.Padding = PaddingMode.PKCS7;
         using var ms = new MemoryStream();
         using var cs = new CryptoStream(ms, aes.CreateEncryptor(), CryptoStreamMode.Write);
-        cs.Write(plaintext);
-        cs.FlushFinalBlock();
+        cs.Write(plaintext); cs.FlushFinalBlock();
         return ms.ToArray();
     }
 
     private static byte[] AesDecrypt(byte[] ciphertext, byte[] key, byte[] iv)
     {
         using var aes = Aes.Create();
-        aes.Key = key;
-        aes.IV = iv;
-        aes.Mode = CipherMode.CBC;
-        aes.Padding = PaddingMode.PKCS7;
-
+        aes.Key = key; aes.IV = iv;
+        aes.Mode = CipherMode.CBC; aes.Padding = PaddingMode.PKCS7;
         using var ms = new MemoryStream(ciphertext);
         using var cs = new CryptoStream(ms, aes.CreateDecryptor(), CryptoStreamMode.Read);
         using var result = new MemoryStream();
@@ -221,8 +217,7 @@ public class LinuxSecretServiceProvider : ISecretStoreProvider
     private static byte[] EncodeBigEndianFixed(BigInteger value, int length)
     {
         var raw = value.ToByteArray(isUnsigned: true, isBigEndian: true);
-        if (raw.Length == length)
-            return raw;
+        if (raw.Length == length) return raw;
         if (raw.Length < length)
         {
             var padded = new byte[length];
