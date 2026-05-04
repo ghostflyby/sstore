@@ -31,7 +31,7 @@ jobs:
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y -qq \
-            dbus dbus-x11 gnome-keyring libsecret-tools
+            dbus dbus-x11 gnome-keyring
 
           # Start session D-Bus
           dbus-launch --sh-syntax > /tmp/dbus.env
@@ -42,11 +42,11 @@ jobs:
           gnome-keyring-daemon --daemonize --components=secrets
           sleep 2
 
-          # Create default collection by storing a temporary secret.
-          # The default collection is created automatically on first use
-          # via secret-tool or the DBus Secrets Service API.
-          echo -n "ci-init" | secret-tool store --label="sstore-ci" test sstore-ci
-          secret-tool clear test sstore-ci
+          # Create / unlock the login keyring.
+          # gnome-keyring-daemon(1): '--unlock — Read a password from stdin,
+          # and use it to unlock the login keyring or create it if the login
+          # keyring does not exist.'
+          echo -n "ci" | gnome-keyring-daemon --unlock
           sleep 1
 
       - name: Restore
