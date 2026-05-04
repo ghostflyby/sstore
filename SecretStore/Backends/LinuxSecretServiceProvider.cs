@@ -76,7 +76,8 @@ public class LinuxSecretServiceProvider : ISecretStoreProvider
             var y = BigInteger.ModPow(g, x, p);
             var clientKey = EncodeBigEndianFixed(y, 128);
 
-            var (sesPath, outputVar) = await service.OpenSessionAsync(
+            // OpenSession returns (Variant output, ObjectPath result)
+            var (outputVar, sesPath) = await service.OpenSessionAsync(
                 "dh-ietf1024-sha256-aes128-cbc-pkcs7",
                 VariantValue.Array(clientKey));
             session = sesPath;
@@ -165,8 +166,9 @@ public class LinuxSecretServiceProvider : ISecretStoreProvider
             ["entry"] = entryName
         };
 
-        var (items, _) = await service!.SearchItemsAsync(attributes);
-        return items;
+        // SearchItems returns (ao unlocked, ao locked)
+        var (unlocked, _) = await service!.SearchItemsAsync(attributes);
+        return unlocked;
     }
 
     private async Task<ObjectPath> GetOrCreateDefaultCollectionAsync()
@@ -219,9 +221,12 @@ public class LinuxSecretServiceProvider : ISecretStoreProvider
         var raw = value.ToByteArray(isUnsigned: true, isBigEndian: true);
         if (raw.Length == length)
             return raw;
-        if (raw.Length >= length) return raw[^length..];
-        var padded = new byte[length];
-        Array.Copy(raw, 0, padded, length - raw.Length, raw.Length);
-        return padded;
+        if (raw.Length < length)
+        {
+            var padded = new byte[length];
+            Array.Copy(raw, 0, padded, length - raw.Length, raw.Length);
+            return padded;
+        }
+        return raw[^length..];
     }
 }
