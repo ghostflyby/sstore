@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Text;
+using System.Runtime.InteropServices;
 
 namespace SecretStore.MacOS;
 
@@ -12,7 +13,7 @@ namespace SecretStore.MacOS;
 public class MacOSKeychainProvider : ISecretStoreProvider
 {
     public string Name => "macOS-Keychain";
-    public bool IsAvailable => true;
+    public bool IsAvailable => RuntimeInformation.IsOSPlatform(OSPlatform.OSX);
 
     public Task StoreAsync(string entryName, byte[] data)
     {

@@ -2,26 +2,14 @@
 
     <PropertyGroup>
         <OutputType>Exe</OutputType>
-        <TargetFrameworks>net10.0;net10.0-macos</TargetFrameworks>
+        <TargetFramework>net10.0</TargetFramework>
         <ImplicitUsings>enable</ImplicitUsings>
         <Nullable>enable</Nullable>
-        <PublishAot>true</PublishAot>
-        <InvariantGlobalization>true</InvariantGlobalization>
-        <!-- Bypass Xcode exact-version check; newer Xcode is backward-compatible -->
-        <ValidateXcodeVersion>false</ValidateXcodeVersion>
-        <!-- macOS native app bundle identifier -->
-        <ApplicationId>com.sstore.cli</ApplicationId>
-        <!-- Define MACOS symbol for conditional compilation on macOS -->
-        <DefineConstants Condition="$([MSBuild]::IsTargetFrameworkCompatible('$(TargetFramework)', 'net10.0-macos'))">$(DefineConstants);MACOS</DefineConstants>
     </PropertyGroup>
-
-    <!-- macOS target gets the macOS Keychain provider -->
-    <ItemGroup Condition="$([MSBuild]::IsTargetFrameworkCompatible('$(TargetFramework)', 'net10.0-macos'))">
-        <ProjectReference Include="..\SecretStore.MacOS\SecretStore.MacOS.csproj" />
-    </ItemGroup>
 
     <ItemGroup>
         <ProjectReference Include="..\SecretStore\SecretStore.csproj" />
+        <ProjectReference Include="..\SecretStore.MacOS\SecretStore.MacOS.csproj" />
     </ItemGroup>
 
     <ItemGroup>
