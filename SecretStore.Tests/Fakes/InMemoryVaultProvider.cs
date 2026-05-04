@@ -9,7 +9,7 @@ public class InMemoryVaultProvider : ISecretStoreProvider
     private readonly Dictionary<string, byte[]> store = new(StringComparer.Ordinal);
 
     public string Name => "InMemory";
-    public ValueTask<bool> IsAvailableAsync() => ValueTask.FromResult(true);
+    
 
     public Task StoreAsync(string entryName, byte[] data)
     {

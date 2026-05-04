@@ -7,12 +7,10 @@ public partial class WindowsCredentialManagerProvider : ISecretStoreProvider
 {
     private WindowsCredentialManagerProvider() { }
 
-    public static Task<ISecretStoreProvider> CreateAsync() =>
-        Task.FromResult<ISecretStoreProvider>(new WindowsCredentialManagerProvider());
+    public static Task<ISecretStoreProvider?> CreateAsync() =>
+        Task.FromResult<ISecretStoreProvider?>(new WindowsCredentialManagerProvider());
 
     public string Name => "Windows-CredentialManager";
-    public ValueTask<bool> IsAvailableAsync() =>
-        ValueTask.FromResult(RuntimeInformation.IsOSPlatform(OSPlatform.Windows));
 
     private const uint CredTypeGeneric = 1;
     private const uint CredPersistLocalMachine = 2;
@@ -26,7 +24,6 @@ public partial class WindowsCredentialManagerProvider : ISecretStoreProvider
         try
         {
             Marshal.Copy(data, 0, blob, data.Length);
-
             var cred = new CredentialW
             {
                 Type = CredTypeGeneric,
@@ -57,21 +54,16 @@ public partial class WindowsCredentialManagerProvider : ISecretStoreProvider
         var target = SecretTargetName(entryName);
         if (!CredReadW(target, CredTypeGeneric, 0, out var pCred))
             return Task.FromResult<byte[]?>(null);
-
         try
         {
             var cred = Marshal.PtrToStructure<CredentialW>(pCred);
             if (cred.CredentialBlob == IntPtr.Zero || cred.CredentialBlobSize == 0)
                 return Task.FromResult<byte[]?>(null);
-
             var result = new byte[cred.CredentialBlobSize];
             Marshal.Copy(cred.CredentialBlob, result, 0, result.Length);
             return Task.FromResult<byte[]?>(result);
         }
-        finally
-        {
-            CredFree(pCred);
-        }
+        finally { CredFree(pCred); }
     }
 
     public Task<bool> DeleteAsync(string entryName)
@@ -103,15 +95,12 @@ public partial class WindowsCredentialManagerProvider : ISecretStoreProvider
     [LibraryImport("advapi32.dll", SetLastError = true, StringMarshalling = StringMarshalling.Utf16)]
     [return: MarshalAs(UnmanagedType.Bool)]
     private static partial bool CredWriteW(ref CredentialW credential, uint flags);
-
     [LibraryImport("advapi32.dll", SetLastError = true, StringMarshalling = StringMarshalling.Utf16)]
     [return: MarshalAs(UnmanagedType.Bool)]
     private static partial bool CredReadW(string target, uint type, uint flags, out IntPtr credential);
-
     [LibraryImport("advapi32.dll", SetLastError = true, StringMarshalling = StringMarshalling.Utf16)]
     [return: MarshalAs(UnmanagedType.Bool)]
     private static partial bool CredDeleteW(string target, uint type, uint flags);
-
     [LibraryImport("advapi32.dll")]
     private static partial void CredFree(IntPtr buffer);
 }

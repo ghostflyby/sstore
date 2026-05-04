@@ -22,7 +22,7 @@ public class BackendFactoryTests
     [TestMethod]
     public async Task Registration_order_is_respected()
     {
-        BackendFactory.Register(() => Task.FromResult<ISecretStoreProvider>(new NeverAvailableProvider()));
+        BackendFactory.Register(() => Task.FromResult<ISecretStoreProvider?>(new NeverAvailableProvider()));
         var provider = await BackendFactory.CreateBestAvailableAsync();
         if (!OperatingSystem.IsMacOS()) return;
         Assert.IsNotNull(provider);
@@ -32,7 +32,8 @@ public class BackendFactoryTests
     private class NeverAvailableProvider : ISecretStoreProvider
     {
         public string Name => "NeverAvailable";
-        public ValueTask<bool> IsAvailableAsync() => ValueTask.FromResult(false);
+        
+        public static Task<ISecretStoreProvider?> CreateAsync() => Task.FromResult<ISecretStoreProvider?>(new NeverAvailableProvider());
         public Task StoreAsync(string entryName, byte[] data) => Task.CompletedTask;
         public Task<byte[]?> RetrieveAsync(string entryName) => Task.FromResult<byte[]?>(null);
         public Task<bool> DeleteAsync(string entryName) => Task.FromResult(false);

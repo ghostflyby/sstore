@@ -18,16 +18,15 @@ public class LinuxSecretServiceProviderTests : IAsyncDisposable
         }
     }
 
-    private async ValueTask<LinuxSecretServiceProvider> GetProviderAsync()
+    private async ValueTask<LinuxSecretServiceProvider?> GetProviderAsync()
     {
-        return provider ??= (LinuxSecretServiceProvider)await LinuxSecretServiceProvider.CreateAsync();
+        return provider ??= (LinuxSecretServiceProvider?)await LinuxSecretServiceProvider.CreateAsync();
     }
 
     private async Task SkipIfUnavailableAsync()
     {
-        var p = await GetProviderAsync();
-        if (!await p.IsAvailableAsync())
-            Assert.Inconclusive($"Backend '{p.Name}' is not available on this platform");
+        if (await GetProviderAsync() is null)
+            Assert.Inconclusive("No provider available on this platform");
     }
 
     private static string NewEntry() => $"sstore_test_{Guid.NewGuid():n}";
@@ -44,7 +43,7 @@ public class LinuxSecretServiceProviderTests : IAsyncDisposable
         var p = await GetProviderAsync();
         var entry = NewEntry(); Track(entry);
         var data = "secret service test data \0 binary"u8.ToArray();
-        await p.StoreAsync(entry, data);
+        await p!.StoreAsync(entry, data);
         var result = await p.RetrieveAsync(entry);
         Assert.IsNotNull(result);
         CollectionAssert.AreEqual(data, result);
@@ -55,7 +54,7 @@ public class LinuxSecretServiceProviderTests : IAsyncDisposable
     {
         await SkipIfUnavailableAsync();
         var p = await GetProviderAsync();
-        var result = await p.RetrieveAsync($"nonexistent_{Guid.NewGuid():n}");
+        var result = await p!.RetrieveAsync($"nonexistent_{Guid.NewGuid():n}");
         Assert.IsNull(result);
     }
 
@@ -65,7 +64,7 @@ public class LinuxSecretServiceProviderTests : IAsyncDisposable
         await SkipIfUnavailableAsync();
         var p = await GetProviderAsync();
         var entry = NewEntry(); Track(entry);
-        await p.StoreAsync(entry, "data"u8.ToArray());
+        await p!.StoreAsync(entry, "data"u8.ToArray());
         Assert.IsTrue(await p.ContainsAsync(entry));
     }
 
@@ -75,7 +74,7 @@ public class LinuxSecretServiceProviderTests : IAsyncDisposable
         await SkipIfUnavailableAsync();
         var p = await GetProviderAsync();
         var entry = NewEntry(); Track(entry);
-        await p.StoreAsync(entry, "data"u8.ToArray());
+        await p!.StoreAsync(entry, "data"u8.ToArray());
         Assert.IsTrue(await p.DeleteAsync(entry));
         Assert.IsFalse(await p.ContainsAsync(entry));
     }
@@ -86,7 +85,7 @@ public class LinuxSecretServiceProviderTests : IAsyncDisposable
         await SkipIfUnavailableAsync();
         var p = await GetProviderAsync();
         var entry = NewEntry(); Track(entry);
-        await p.StoreAsync(entry, "first"u8.ToArray());
+        await p!.StoreAsync(entry, "first"u8.ToArray());
         await p.StoreAsync(entry, "second"u8.ToArray());
         var result = await p.RetrieveAsync(entry);
         Assert.IsNotNull(result);
