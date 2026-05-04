@@ -17,9 +17,17 @@ internal class LinuxSecretServiceProvider : ISecretStoreProvider
     public static async ValueTask<ISecretStoreProvider> CreateAsync()
     {
         var svc = await SecretService.ConnectAsync(EncryptionType.Dh);
+
+        // Try the default collection first; create one if it doesn't exist.
+        // This enables headless / CI environments without a pre-existing
+        // unlocked keyring (e.g. gnome-keyring-daemon started manually).
         var collection = await svc.GetDefaultCollectionAsync()
-            ?? throw new InvalidOperationException(
+                         ?? await svc.CreateCollectionAsync("login", "default");
+
+        if (collection is null)
+            throw new InvalidOperationException(
                 "No default collection available. Unlock the keyring first.");
+
         return new LinuxSecretServiceProvider(svc, collection);
     }
 

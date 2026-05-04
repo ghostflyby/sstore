@@ -34,12 +34,13 @@ jobs:
             dbus dbus-x11 gnome-keyring
 
           # Start session D-Bus
-          dbus-launch --sh-syntax > /tmp/dbus.env
-          source /tmp/dbus.env
+          eval $(dbus-launch --sh-syntax)
           echo "DBUS_SESSION_BUS_ADDRESS=$DBUS_SESSION_BUS_ADDRESS" >> $GITHUB_ENV
 
-          # Start GNOME Keyring daemon (secrets component)
-          gnome-keyring-daemon --daemonize --components=secrets
+          # Start GNOME Keyring daemon and capture its env vars
+          # (GNOME_KEYRING_CONTROL is needed by --unlock)
+          eval $(gnome-keyring-daemon --daemonize --components=secrets)
+          echo "GNOME_KEYRING_CONTROL=$GNOME_KEYRING_CONTROL" >> $GITHUB_ENV
           sleep 2
 
           # Create / unlock the login keyring.
