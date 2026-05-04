@@ -91,7 +91,8 @@ public class LinuxKWalletProvider : ISecretStoreProvider
             UseShellExecute = false
         };
 
-        using var proc = new Process { StartInfo = psi };
+        using var proc = new Process();
+        proc.StartInfo = psi;
         proc.Start();
 
         if (stdin is not null)

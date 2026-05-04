@@ -1,5 +1,4 @@
 using System.CommandLine;
-using System.CommandLine.Parsing;
 using SecretStore;
 
 // ── Build CLI ──────────────────────────────────────────────────────────────
@@ -28,7 +27,7 @@ root.Add(deleteCmd);
 root.Add(infoCmd);
 
 // ── Handlers ───────────────────────────────────────────────────────────────
-initCmd.SetAction(async (ParseResult _) =>
+initCmd.SetAction(async _ =>
 {
     var provider = BackendFactory.CreateBestAvailable()
                    ?? throw new InvalidOperationException(
@@ -49,7 +48,7 @@ initCmd.SetAction(async (ParseResult _) =>
     return 0;
 });
 
-setCmd.SetAction(async (ParseResult parseResult) =>
+setCmd.SetAction(async parseResult =>
 {
     var key = parseResult.GetValue(setKeyArg);
     var value = parseResult.GetValue(setValueArg);
@@ -63,7 +62,7 @@ setCmd.SetAction(async (ParseResult parseResult) =>
     return 0;
 });
 
-getCmd.SetAction(async (ParseResult parseResult) =>
+getCmd.SetAction(async parseResult =>
 {
     var key = parseResult.GetValue(getKeyArg);
     if (key is null) return 1;
@@ -82,7 +81,7 @@ getCmd.SetAction(async (ParseResult parseResult) =>
     return 0;
 });
 
-listCmd.SetAction(async (ParseResult _) =>
+listCmd.SetAction(async _ =>
 {
     var (mgr, code) = await OpenStoreAsync();
     if (mgr is null) return code;
@@ -100,7 +99,7 @@ listCmd.SetAction(async (ParseResult _) =>
     return 0;
 });
 
-deleteCmd.SetAction(async (ParseResult parseResult) =>
+deleteCmd.SetAction(async parseResult =>
 {
     var key = parseResult.GetValue(deleteKeyArg);
     if (key is null) return 1;
@@ -119,7 +118,7 @@ deleteCmd.SetAction(async (ParseResult parseResult) =>
     return 0;
 });
 
-infoCmd.SetAction(async (ParseResult _) =>
+infoCmd.SetAction(async _ =>
 {
     var provider = BackendFactory.CreateBestAvailable();
     if (provider is null)

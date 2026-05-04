@@ -1,11 +1,9 @@
-using System.Diagnostics.CodeAnalysis;
-
 namespace SecretStore.Tests;
 
 [TestClass]
 public class EncryptedJsonStoreTests
 {
-    private string tempFile = null;
+    private string tempFile = "";
 
     [TestInitialize]
     public void Setup()
@@ -109,14 +107,14 @@ public class EncryptedJsonStoreTests
     [TestMethod]
     public async Task Load_throws_on_null_key()
     {
-        await Assert.ThrowsExceptionAsync<ArgumentNullException>(() =>
+        await Assert.ThrowsExactlyAsync<ArgumentNullException>(() =>
             new EncryptedJsonStore(tempFile).LoadAsync(null!));
     }
 
     [TestMethod]
     public async Task Save_throws_on_null_key()
     {
-        await Assert.ThrowsExceptionAsync<ArgumentNullException>(() =>
+        await Assert.ThrowsExactlyAsync<ArgumentNullException>(() =>
             new EncryptedJsonStore(tempFile).SaveAsync(null!));
     }
 
@@ -127,7 +125,7 @@ public class EncryptedJsonStoreTests
     {
         var key = ZeroKey();
         await File.WriteAllBytesAsync(tempFile, new byte[] { 1, 2, 3 });
-        await Assert.ThrowsExceptionAsync<InvalidDataException>(() =>
+        await Assert.ThrowsExactlyAsync<InvalidDataException>(() =>
             new EncryptedJsonStore(tempFile).LoadAsync(key));
     }
 

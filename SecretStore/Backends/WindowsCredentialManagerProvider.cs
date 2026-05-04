@@ -1,5 +1,4 @@
 using System.Runtime.InteropServices;
-using System.Text;
 
 namespace SecretStore.Backends;
 
@@ -9,26 +8,26 @@ public partial class WindowsCredentialManagerProvider : ISecretStoreProvider
     public string Name => "Windows-CredentialManager";
     public bool IsAvailable => RuntimeInformation.IsOSPlatform(OSPlatform.Windows);
 
-    private const uint CRED_TYPE_GENERIC = 1;
-    private const uint CRED_PERSIST_LOCAL_MACHINE = 2;
+    private const uint CredTypeGeneric = 1;
+    private const uint CredPersistLocalMachine = 2;
 
-    private static string TargetName(string entry) => $"sstore_{entry}";
+    private static string SecretTargetName(string entry) => $"sstore_{entry}";
 
     public Task StoreAsync(string entryName, byte[] data)
     {
-        var target = TargetName(entryName);
+        var target = SecretTargetName(entryName);
         var blob = Marshal.AllocHGlobal(data.Length);
         try
         {
             Marshal.Copy(data, 0, blob, data.Length);
 
-            var cred = new CREDENTIALW
+            var cred = new CredentialW
             {
-                Type = CRED_TYPE_GENERIC,
+                Type = CredTypeGeneric,
                 TargetName = Marshal.StringToCoTaskMemUni(target),
                 CredentialBlobSize = (uint)data.Length,
                 CredentialBlob = blob,
-                Persist = CRED_PERSIST_LOCAL_MACHINE,
+                Persist = CredPersistLocalMachine,
                 UserName = Marshal.StringToCoTaskMemUni("sstore")
             };
 
@@ -49,13 +48,13 @@ public partial class WindowsCredentialManagerProvider : ISecretStoreProvider
 
     public Task<byte[]?> RetrieveAsync(string entryName)
     {
-        var target = TargetName(entryName);
-        if (!CredReadW(target, CRED_TYPE_GENERIC, 0, out var pCred))
+        var target = SecretTargetName(entryName);
+        if (!CredReadW(target, CredTypeGeneric, 0, out var pCred))
             return Task.FromResult<byte[]?>(null);
 
         try
         {
-            var cred = Marshal.PtrToStructure<CREDENTIALW>(pCred);
+            var cred = Marshal.PtrToStructure<CredentialW>(pCred);
             if (cred.CredentialBlob == IntPtr.Zero || cred.CredentialBlobSize == 0)
                 return Task.FromResult<byte[]?>(null);
 
@@ -71,15 +70,15 @@ public partial class WindowsCredentialManagerProvider : ISecretStoreProvider
 
     public Task<bool> DeleteAsync(string entryName)
     {
-        var target = TargetName(entryName);
-        return Task.FromResult(CredDeleteW(target, CRED_TYPE_GENERIC, 0));
+        var target = SecretTargetName(entryName);
+        return Task.FromResult(CredDeleteW(target, CredTypeGeneric, 0));
     }
 
     public async Task<bool> ContainsAsync(string entryName) =>
         await RetrieveAsync(entryName) is not null;
 
     [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
-    private struct CREDENTIALW
+    private struct CredentialW
     {
         public uint Flags;
         public uint Type;
@@ -97,7 +96,7 @@ public partial class WindowsCredentialManagerProvider : ISecretStoreProvider
 
     [LibraryImport("advapi32.dll", SetLastError = true, StringMarshalling = StringMarshalling.Utf16)]
     [return: MarshalAs(UnmanagedType.Bool)]
-    private static partial bool CredWriteW(ref CREDENTIALW credential, uint flags);
+    private static partial bool CredWriteW(ref CredentialW credential, uint flags);
 
     [LibraryImport("advapi32.dll", SetLastError = true, StringMarshalling = StringMarshalling.Utf16)]
     [return: MarshalAs(UnmanagedType.Bool)]
