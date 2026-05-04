@@ -1,116 +1,169 @@
-using System.Diagnostics;
-using System.Text;
+using Tmds.DBus;
 
 namespace SecretStore.Backends;
 
+// ── D-Bus interfaces for org.freedesktop.secrets ────────────────────────
+
+[DBusInterface("org.freedesktop.Secret.Service")]
+internal interface ISecretService : IDBusObject
+{
+    Task<(ObjectPath Result, object Output)> OpenSessionAsync(string algorithm, object input);
+    Task<ObjectPath> ReadAliasAsync(string name);
+    Task<(ObjectPath[] Items, ObjectPath Prompt)> SearchItemsAsync(IDictionary<string, string> attributes);
+    Task<(ObjectPath Collection, ObjectPath Prompt)> CreateCollectionAsync(IDictionary<string, object> properties, string alias);
+}
+
+[DBusInterface("org.freedesktop.Secret.Collection")]
+internal interface ISecretCollection : IDBusObject
+{
+    Task<(ObjectPath Item, ObjectPath Prompt)> CreateItemAsync(
+        IDictionary<string, object> properties,
+        (ObjectPath Session, byte[] Value, string ContentType, byte[] Parameters) secret,
+        bool replace);
+    Task<(ObjectPath[] Items, ObjectPath Prompt)> SearchItemsAsync(IDictionary<string, string> attributes);
+    Task<ObjectPath> DeleteAsync();
+}
+
+[DBusInterface("org.freedesktop.Secret.Item")]
+internal interface ISecretItem : IDBusObject
+{
+    Task<(ObjectPath Session, byte[] Value, string ContentType, byte[] Parameters)> GetSecretAsync(ObjectPath session);
+    Task<ObjectPath> DeleteAsync();
+}
+
+// ── Provider ────────────────────────────────────────────────────────────
+
 /// <summary>
-/// Linux libsecret backend via the <c>secret-tool</c> CLI.
-/// Falls back gracefully if the tool is not installed.
+/// Linux Secret Service backend via D-Bus (<c>org.freedesktop.secrets</c>).
+/// Uses Tmds.DBus for direct D-Bus access instead of the secret-tool CLI.
+/// Supports GNOME Keyring / libsecret and any service implementing the
+/// freedesktop.org Secret Service specification.
 /// </summary>
 public class LinuxSecretServiceProvider : ISecretStoreProvider
 {
-    private const string Tool = "secret-tool";
-    private const string Service = "sstore";
+    private const string BusName = "org.freedesktop.secrets";
+    private static readonly ObjectPath ServicePath = new("/org/freedesktop/secrets");
 
-    public string Name => "Linux-libsecret";
-    public bool IsAvailable => IsToolAvailable();
+    public string Name => "Linux-DBus";
+    public bool IsAvailable => OperatingSystem.IsLinux();
+
+    private Connection? _connection;
+    private ISecretService? _service;
+    private ObjectPath? _session;
+    private readonly SemaphoreSlim _initLock = new(1, 1);
+
+    private async Task EnsureInitializedAsync()
+    {
+        if (_service is not null)
+            return;
+
+        await _initLock.WaitAsync();
+        try
+        {
+            if (_service is not null)
+                return;
+
+            var address = Address.Session
+                ?? throw new InvalidOperationException(
+                    "D-Bus session bus address not found. Is DBUS_SESSION_BUS_ADDRESS set?");
+
+            _connection = new Connection(address);
+            await _connection.ConnectAsync();
+
+            _service = _connection.CreateProxy<ISecretService>(BusName, ServicePath);
+            var (result, _) = await _service.OpenSessionAsync("plain", "");
+            _session = result;
+        }
+        finally
+        {
+            _initLock.Release();
+        }
+    }
 
     public async Task StoreAsync(string entryName, byte[] data)
     {
-        var value = Convert.ToBase64String(data);
-        var result = await RunAsync(Tool,
-            $"store --label='{entryName}' service {Service} entry {entryName}");
-        if (result.ExitCode != 0)
-            throw new InvalidOperationException(
-                $"secret-tool store failed: {result.Stderr}");
+        ArgumentNullException.ThrowIfNull(entryName);
+        ArgumentNullException.ThrowIfNull(data);
 
-        // secret-tool can't store binary data directly; we store base64 and indicate it
-        await RunAsync(Tool,
-            $"store --label='{entryName}_b64' service {Service} entry {entryName}_b64",
-            stdin: value);
+        await EnsureInitializedAsync();
+        var collectionPath = await GetOrCreateDefaultCollectionAsync();
+        var collection = _connection!.CreateProxy<ISecretCollection>(BusName, collectionPath);
+
+        var properties = new Dictionary<string, object>
+        {
+            ["org.freedesktop.Secret.Item.Label"] = $"sstore: {entryName}",
+            ["org.freedesktop.Secret.Item.Attributes"] = new Dictionary<string, string>
+            {
+                ["service"] = "sstore",
+                ["entry"] = entryName
+            }
+        };
+
+        var secret = (_session!.Value, data, "application/octet-stream", Array.Empty<byte>());
+        await collection.CreateItemAsync(properties, secret, replace: true);
     }
 
     public async Task<byte[]?> RetrieveAsync(string entryName)
     {
-        var result = await RunAsync(Tool,
-            $"lookup service {Service} entry {entryName}");
+        ArgumentNullException.ThrowIfNull(entryName);
 
-        if (result.ExitCode != 0)
+        await EnsureInitializedAsync();
+        var items = await SearchItemsInternalAsync(entryName);
+        if (items.Length == 0)
             return null;
 
-        // Try base64 first
-        var b64Result = await RunAsync(Tool,
-            $"lookup service {Service} entry {entryName}_b64");
-        if (b64Result.ExitCode == 0 && !string.IsNullOrWhiteSpace(b64Result.Stdout))
-            return Convert.FromBase64String(b64Result.Stdout.TrimEnd('\n'));
-
-        // Fallback: treat as UTF-8
-        if (!string.IsNullOrWhiteSpace(result.Stdout))
-            return Encoding.UTF8.GetBytes(result.Stdout.TrimEnd('\n'));
-
-        return null;
+        var item = _connection!.CreateProxy<ISecretItem>(BusName, items[0]);
+        var secret = await item.GetSecretAsync(_session!.Value);
+        return secret.Value;
     }
 
     public async Task<bool> DeleteAsync(string entryName)
     {
-        var result = await RunAsync(Tool,
-            $"clear service {Service} entry {entryName}");
-        await RunAsync(Tool,
-            $"clear service {Service} entry {entryName}_b64");
-        return result.ExitCode == 0;
-    }
+        ArgumentNullException.ThrowIfNull(entryName);
 
-    public async Task<bool> ContainsAsync(string entryName) =>
-        await RetrieveAsync(entryName) is not null;
-
-    private static bool IsToolAvailable()
-    {
-        if (!OperatingSystem.IsLinux()) return false;
-        try
-        {
-            using var proc = Process.Start(new ProcessStartInfo
-            {
-                FileName = "which",
-                Arguments = Tool,
-                RedirectStandardOutput = true,
-                UseShellExecute = false
-            });
-            proc?.WaitForExit(1000);
-            return proc?.ExitCode == 0;
-        }
-        catch
-        {
+        await EnsureInitializedAsync();
+        var items = await SearchItemsInternalAsync(entryName);
+        if (items.Length == 0)
             return false;
-        }
+
+        var item = _connection!.CreateProxy<ISecretItem>(BusName, items[0]);
+        await item.DeleteAsync();
+        return true;
     }
 
-    private static async Task<(int ExitCode, string Stdout, string Stderr)> RunAsync(
-        string fileName, string arguments, string? stdin = null)
+    public async Task<bool> ContainsAsync(string entryName)
     {
-        var psi = new ProcessStartInfo
+        ArgumentNullException.ThrowIfNull(entryName);
+
+        await EnsureInitializedAsync();
+        var items = await SearchItemsInternalAsync(entryName);
+        return items.Length > 0;
+    }
+
+    private async Task<ObjectPath[]> SearchItemsInternalAsync(string entryName)
+    {
+        var attributes = new Dictionary<string, string>
         {
-            FileName = fileName,
-            Arguments = arguments,
-            RedirectStandardOutput = true,
-            RedirectStandardError = true,
-            RedirectStandardInput = stdin is not null,
-            UseShellExecute = false
+            ["service"] = "sstore",
+            ["entry"] = entryName
         };
 
-        using var proc = new Process();
-        proc.StartInfo = psi;
-        proc.Start();
+        var (items, _) = await _service!.SearchItemsAsync(attributes);
+        return items;
+    }
 
-        if (stdin is not null)
+    private async Task<ObjectPath> GetOrCreateDefaultCollectionAsync()
+    {
+        var collectionPath = await _service!.ReadAliasAsync("default");
+        if (collectionPath != ObjectPath.Root)
+            return collectionPath;
+
+        var properties = new Dictionary<string, object>
         {
-            await proc.StandardInput.WriteAsync(stdin);
-            proc.StandardInput.Close();
-        }
+            ["org.freedesktop.Secret.Collection.Label"] = "sstore"
+        };
 
-        var stdout = await proc.StandardOutput.ReadToEndAsync();
-        var stderr = await proc.StandardError.ReadToEndAsync();
-        await proc.WaitForExitAsync();
-
-        return (proc.ExitCode, stdout, stderr);
+        var (newCollection, _) = await _service.CreateCollectionAsync(properties, "default");
+        return newCollection;
     }
 }

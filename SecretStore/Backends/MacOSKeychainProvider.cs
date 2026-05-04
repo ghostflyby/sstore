@@ -1,96 +1,177 @@
-using System.Diagnostics;
-using System.Text;
 using System.Runtime.InteropServices;
 
 namespace SecretStore.Backends;
 
 /// <summary>
-/// macOS Keychain backend via the built-in <c>security</c> CLI tool.
-/// The <c>security</c> tool ships with macOS and is the most reliable way
-/// to access the Keychain from a console application without dealing with
-/// Security.framework binding quirks.
+/// macOS Keychain backend using direct P/Invoke to Security.framework.
+/// Avoids the <c>security</c> CLI tool entirely for better performance and reliability.
 /// </summary>
-public class MacOSKeychainProvider : ISecretStoreProvider
+public partial class MacOSKeychainProvider : ISecretStoreProvider
 {
+    private const string SecurityFramework = "/System/Library/Frameworks/Security.framework/Security";
+
+    private const int ErrSecSuccess = 0;
+    private const int ErrSecItemNotFound = -25300;
+
     public string Name => "macOS-Keychain";
     public bool IsAvailable => RuntimeInformation.IsOSPlatform(OSPlatform.OSX);
 
     public Task StoreAsync(string entryName, byte[] data)
     {
-        var b64 = Convert.ToBase64String(data);
-        var (rc, err) = RunSecurity(
-            $"add-generic-password -a \"{Escape(entryName)}\" " +
-            $"-s sstore -w {b64} -U"); // -U = update existing
+        var itemRef = IntPtr.Zero;
+        try
+        {
+            var rc = SecKeychainAddGenericPassword(
+                IntPtr.Zero,                    // default keychain
+                (uint)"sstore".Length,          // service name length
+                "sstore",
+                (uint)entryName.Length,         // account name length
+                entryName,
+                (uint)data.Length,              // password length
+                data,
+                out itemRef);
 
-        if (rc != 0)
-            throw new InvalidOperationException(
-                $"security add-generic-password failed (exit {rc}): {err}\n" +
-                "Ensure your Mac has Keychain access enabled for Terminal / this app. " +
-                "Try: 'security unlock-keychain'");
+            if (rc != ErrSecSuccess)
+                throw new InvalidOperationException(
+                    $"SecKeychainAddGenericPassword failed: {SecurityErrorMessage(rc)}");
+        }
+        finally
+        {
+            if (itemRef != IntPtr.Zero)
+                CFRelease(itemRef);
+        }
 
         return Task.CompletedTask;
     }
 
     public Task<byte[]?> RetrieveAsync(string entryName)
     {
-        var (rc, stdout, _) = RunSecurityWithOutput(
-            $"find-generic-password -a \"{Escape(entryName)}\" " +
-            $"-s sstore -w");
+        var rc = SecKeychainFindGenericPassword(
+            IntPtr.Zero,
+            (uint)"sstore".Length,
+            "sstore",
+            (uint)entryName.Length,
+            entryName,
+            out var passwordLength,
+            out var passwordData,
+            out _);
 
-        if (rc != 0)
+        if (rc == ErrSecItemNotFound)
             return Task.FromResult<byte[]?>(null);
 
-        var output = stdout.TrimEnd('\n');
-        if (string.IsNullOrWhiteSpace(output))
-            return Task.FromResult<byte[]?>(null);
+        if (rc != ErrSecSuccess)
+            throw new InvalidOperationException(
+                $"SecKeychainFindGenericPassword failed: {SecurityErrorMessage(rc)}");
 
-        try { return Task.FromResult<byte[]?>(Convert.FromBase64String(output)); }
-        catch { return Task.FromResult<byte[]?>(Encoding.UTF8.GetBytes(output)); }
+        try
+        {
+            if (passwordData == IntPtr.Zero || passwordLength == 0)
+                return Task.FromResult<byte[]?>(null);
+
+            var result = new byte[passwordLength];
+            Marshal.Copy(passwordData, result, 0, (int)passwordLength);
+            return Task.FromResult<byte[]?>(result);
+        }
+        finally
+        {
+            if (passwordData != IntPtr.Zero)
+                SecKeychainItemFreeContent(IntPtr.Zero, passwordData);
+        }
     }
 
     public Task<bool> DeleteAsync(string entryName)
     {
-        var (rc, _) = RunSecurity(
-            $"delete-generic-password -a \"{Escape(entryName)}\" -s sstore");
-        // Exit code 0 = deleted, non-zero = not found or error
-        return Task.FromResult(rc == 0);
+        // Find the item first, then delete it
+        var rc = SecKeychainFindGenericPassword(
+            IntPtr.Zero,
+            (uint)"sstore".Length,
+            "sstore",
+            (uint)entryName.Length,
+            entryName,
+            out var passwordLength,
+            out var passwordData,
+            out var itemRef);
+
+        if (rc == ErrSecItemNotFound)
+            return Task.FromResult(false);
+
+        if (rc != ErrSecSuccess)
+            throw new InvalidOperationException(
+                $"SecKeychainFindGenericPassword failed: {SecurityErrorMessage(rc)}");
+
+        try
+        {
+            if (itemRef == IntPtr.Zero)
+                return Task.FromResult(false);
+
+            var delRc = SecKeychainItemDelete(itemRef);
+            return Task.FromResult(delRc == ErrSecSuccess);
+        }
+        finally
+        {
+            if (passwordData != IntPtr.Zero)
+                SecKeychainItemFreeContent(IntPtr.Zero, passwordData);
+            if (itemRef != IntPtr.Zero)
+                CFRelease(itemRef);
+        }
     }
 
     public async Task<bool> ContainsAsync(string entryName) =>
         await RetrieveAsync(entryName) is not null;
 
+    // ── P/Invoke ───────────────────────────────────────────────────────────
+
+    /// <summary>Add a generic password to the Keychain.</summary>
+    [LibraryImport(SecurityFramework, StringMarshalling = StringMarshalling.Utf8)]
+    private static partial int SecKeychainAddGenericPassword(
+        IntPtr keychain,
+        uint serviceNameLength,
+        string serviceName,
+        uint accountNameLength,
+        string accountName,
+        uint passwordLength,
+        [In] byte[] passwordData,
+        out IntPtr itemRef);
+
+    /// <summary>Find a generic password in the Keychain.</summary>
+    [LibraryImport(SecurityFramework, StringMarshalling = StringMarshalling.Utf8)]
+    private static partial int SecKeychainFindGenericPassword(
+        IntPtr keychain,
+        uint serviceNameLength,
+        string serviceName,
+        uint accountNameLength,
+        string accountName,
+        out uint passwordLength,
+        out IntPtr passwordData,
+        out IntPtr itemRef);
+
+    /// <summary>Delete a Keychain item.</summary>
+    [LibraryImport(SecurityFramework)]
+    private static partial int SecKeychainItemDelete(IntPtr itemRef);
+
+    /// <summary>Free content returned by SecKeychainFindGenericPassword.</summary>
+    [LibraryImport(SecurityFramework)]
+    private static partial void SecKeychainItemFreeContent(
+        IntPtr attrList,
+        IntPtr data);
+
+    /// <summary>Release a CoreFoundation object (used for SecKeychainItemRef).</summary>
+    [LibraryImport("/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation")]
+    private static partial void CFRelease(IntPtr cf);
+
     // ── Helpers ────────────────────────────────────────────────────────────
 
-    private static string Escape(string s) =>
-        s.Replace("\\", "\\\\").Replace("\"", "\\\"");
-
-    private static (int ExitCode, string Stderr) RunSecurity(string args)
+    private static string SecurityErrorMessage(int status)
     {
-        using var proc = Process.Start(new ProcessStartInfo
+        // Common Security.framework error codes
+        return status switch
         {
-            FileName = "/usr/bin/security",
-            Arguments = args,
-            RedirectStandardError = true,
-            UseShellExecute = false
-        })!;
-        proc.WaitForExit();
-        var err = proc.StandardError.ReadToEnd();
-        return (proc.ExitCode, err);
-    }
-
-    private static (int ExitCode, string Stdout, string Stderr) RunSecurityWithOutput(string args)
-    {
-        using var proc = Process.Start(new ProcessStartInfo
-        {
-            FileName = "/usr/bin/security",
-            Arguments = args,
-            RedirectStandardOutput = true,
-            RedirectStandardError = true,
-            UseShellExecute = false
-        })!;
-        proc.WaitForExit();
-        var stdout = proc.StandardOutput.ReadToEnd();
-        var stderr = proc.StandardError.ReadToEnd();
-        return (proc.ExitCode, stdout, stderr);
+            ErrSecSuccess => "Success",
+            ErrSecItemNotFound => "Item not found",
+            -25291 => "Not a signed or trusted app",
+            -25293 => "Interaction not allowed (Keychain access denied)",
+            -25308 => "User cancelled",
+            _ => $"OSStatus {status}"
+        };
     }
 }
