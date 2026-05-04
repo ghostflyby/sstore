@@ -58,7 +58,7 @@ public class LinuxSecretServiceProvider : ISecretStoreProvider
             await connection.ConnectAsync();
             service = new Service(connection, BusName, ServicePath.ToString());
 
-            // DH key exchange
+            // DH key exchange (Oakley Group 2)
             var p = new BigInteger(OakleyGroup2Prime, isUnsigned: true, isBigEndian: true);
             var g = new BigInteger(2);
 
@@ -80,11 +80,15 @@ public class LinuxSecretServiceProvider : ISecretStoreProvider
             var serverKey = outputVar.GetArray<byte>();
             var serverY = new BigInteger(serverKey, isUnsigned: true, isBigEndian: true);
             var shared = BigInteger.ModPow(serverY, x, p);
-
             var sharedBytes = EncodeBigEndianFixed(shared, 128);
-            aesKey = SHA256.HashData(sharedBytes).AsSpan(0, 16).ToArray();
 
-            // Get or create the default collection (gnome-keyring only supports 'default')
+            // HKDF-SHA256 with NULL salt and empty info → 128-bit AES key
+            // (spec section 7.3)
+            aesKey = HKDF.DeriveKey(
+                HashAlgorithmName.SHA256, sharedBytes, 16, null, null);
+
+            // Unlock everything, then get/create collection
+            await service.UnlockAsync(Array.Empty<ObjectPath>());
             collectionPath = await GetOrCreateCollectionAsync();
         }
         finally { initLock.Release(); }
@@ -93,31 +97,30 @@ public class LinuxSecretServiceProvider : ISecretStoreProvider
     private async Task<ObjectPath> GetOrCreateCollectionAsync()
     {
         var aliasPath = await service!.ReadAliasAsync("default");
-
-        // If alias doesn't exist, create collection
-        if (aliasPath.ToString() == "/")
+        if (aliasPath.ToString() != "/")
         {
-            var properties = new Dictionary<string, VariantValue>
+            // Verify the collection actually exists
+            try
             {
-                ["org.freedesktop.Secret.Collection.Label"] = "sstore"
-            };
-            var (collPath, promptPath) = await service.CreateCollectionAsync(
-                properties, "default");
-            if (collPath.ToString() != "/")
-                return collPath;
-
-            // Collection creation requires a prompt — try to unlock existing default
-            throw new InvalidOperationException(
-                "Cannot create default collection: keyring locked. Unlock the keyring first.");
+                var testColl = new Collection(connection!, BusName, aliasPath.ToString());
+                var _ = await testColl.SearchItemsAsync(
+                    new Dictionary<string, string> { ["x"] = "x" });
+                return aliasPath;
+            }
+            catch (DBusErrorReplyException) { }
         }
 
-        // Default collection exists — unlock it if needed
-        var (unlocked, _) = await service.UnlockAsync(new[] { aliasPath });
-        if (unlocked.Length > 0)
-            return unlocked[0];
+        var properties = new Dictionary<string, VariantValue>
+        {
+            ["org.freedesktop.Secret.Collection.Label"] = "sstore"
+        };
+        var (collPath, promptPath) = await service.CreateCollectionAsync(properties, "");
 
-        // Already unlocked (or Unlock returned the path)
-        return aliasPath;
+        if (collPath.ToString() != "/")
+            return collPath;
+
+        throw new InvalidOperationException(
+            $"Cannot create collection. Prompt: {promptPath}");
     }
 
     public async Task StoreAsync(string entryName, byte[] data)
@@ -162,10 +165,8 @@ public class LinuxSecretServiceProvider : ISecretStoreProvider
     {
         ArgumentNullException.ThrowIfNull(entryName);
         await EnsureInitializedAsync();
-
         var items = await SearchItemsInternalAsync(entryName);
         if (items.Length == 0) return false;
-
         var item = new Item(connection!, BusName, items[0].ToString());
         await item.DeleteAsync();
         return true;
@@ -175,7 +176,6 @@ public class LinuxSecretServiceProvider : ISecretStoreProvider
     {
         ArgumentNullException.ThrowIfNull(entryName);
         await EnsureInitializedAsync();
-
         var items = await SearchItemsInternalAsync(entryName);
         return items.Length > 0;
     }

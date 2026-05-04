@@ -26,7 +26,6 @@ jobs:
         with:
           dotnet-version: 10.0.x
 
-      # ── Linux: start dbus + secret services for backend tests ────
       - name: Setup D-Bus and Secret Services (Linux)
         if: runner.os == 'Linux'
         run: |
@@ -40,11 +39,13 @@ jobs:
           source /tmp/dbus.env
           echo "DBUS_SESSION_BUS_ADDRESS=$DBUS_SESSION_BUS_ADDRESS" >> $GITHUB_ENV
 
-          # Start GNOME Keyring daemon (registers org.freedesktop.secrets on D-Bus)
-          gnome-keyring-daemon --daemonize --components=secrets 2>/dev/null || true
-          sleep 1
-          echo "" | gnome-keyring-daemon --unlock 2>/dev/null || true
-          sleep 1
+          # Start GNOME Keyring daemon
+          gnome-keyring-daemon --daemonize --components=secrets
+          sleep 2
+
+          # Unlock with empty password (printf sends no bytes; echo would send '\n')
+          printf "" | gnome-keyring-daemon --unlock || true
+          sleep 2
 
           # Start KWallet daemon
           /usr/bin/kwalletd5 --fork 2>/dev/null || true
