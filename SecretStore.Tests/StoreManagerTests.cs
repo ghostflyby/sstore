@@ -179,6 +179,7 @@ public class StoreManagerTests : IDisposable
     [TestMethod]
     public void Constructor_throws_on_null_vault()
     {
+        // ReSharper disable once NullableWarningSuppressionIsUsed
         Assert.ThrowsExactly<ArgumentNullException>(() => _ = new StoreManager(null!));
     }
 }

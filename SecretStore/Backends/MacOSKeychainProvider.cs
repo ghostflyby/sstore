@@ -2,12 +2,21 @@ using System.Runtime.InteropServices;
 
 namespace SecretStore.Backends;
 
-public partial class MacOSKeychainProvider : ISecretStoreProvider
+internal partial class MacOSKeychainProvider : ISecretStoreProvider
 {
     private MacOSKeychainProvider() { }
 
-    public static Task<ISecretStoreProvider?> CreateAsync() =>
-        Task.FromResult<ISecretStoreProvider?>(new MacOSKeychainProvider());
+    public static ValueTask<ISecretStoreProvider> CreateAsync()
+    {
+        try
+        {
+            return ValueTask.FromResult<ISecretStoreProvider>(new MacOSKeychainProvider());
+        }
+        catch (Exception exception)
+        {
+            return ValueTask.FromException<ISecretStoreProvider>(exception);
+        }
+    }
 
     private const string SecurityFramework = "/System/Library/Frameworks/Security.framework/Security";
     private const int ErrSecSuccess = 0;

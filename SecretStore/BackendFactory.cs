@@ -2,33 +2,12 @@ namespace SecretStore;
 
 public static class BackendFactory
 {
-    private static readonly List<Func<Task<ISecretStoreProvider?>>> Factories = [];
-    private static bool _builtInRegistered;
-
-    public static void Register(Func<Task<ISecretStoreProvider?>> factory) =>
-        Factories.Add(factory);
-
-    public static async ValueTask<ISecretStoreProvider?> CreateBestAvailableAsync()
+    public static async ValueTask<ISecretStoreProvider> CreateBestAvailableAsync()
     {
-        RegisterBuiltIn();
-
-        foreach (var factory in Factories)
-        {
-            var provider = await factory();
-            if (provider is not null)
-                return provider;
-        }
-
-        return null;
+        return await Create<ISecretStoreProvider>();
     }
-
-    private static void RegisterBuiltIn()
+    private static ValueTask<ISecretStoreProvider> Create<TProvider>() where TProvider : ISecretStoreProvider
     {
-        if (_builtInRegistered) return;
-        _builtInRegistered = true;
-
-        Register(static () => Backends.WindowsCredentialManagerProvider.CreateAsync());
-        Register(static () => Backends.LinuxSecretServiceProvider.CreateAsync());
-        Register(static () => Backends.MacOSKeychainProvider.CreateAsync());
+        return TProvider.CreateAsync();
     }
 }

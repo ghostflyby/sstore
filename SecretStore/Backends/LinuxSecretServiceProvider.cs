@@ -3,7 +3,7 @@ using DBus.Services.Secrets;
 
 namespace SecretStore.Backends;
 
-public class LinuxSecretServiceProvider : ISecretStoreProvider
+internal class LinuxSecretServiceProvider : ISecretStoreProvider
 {
     private readonly SecretService svc;
     private readonly Collection collection;
@@ -14,7 +14,7 @@ public class LinuxSecretServiceProvider : ISecretStoreProvider
         this.collection = collection;
     }
 
-    public static async Task<ISecretStoreProvider> CreateAsync()
+    public static async ValueTask<ISecretStoreProvider> CreateAsync()
     {
         var svc = await SecretService.ConnectAsync(EncryptionType.Dh);
         var collection = await svc.GetDefaultCollectionAsync()
@@ -24,20 +24,6 @@ public class LinuxSecretServiceProvider : ISecretStoreProvider
     }
 
     public string Name => "Linux-SecretService";
-
-    public async ValueTask<bool> IsAvailableAsync()
-    {
-        if (!OperatingSystem.IsLinux()) return false;
-        try
-        {
-            if(DBusAddress.Session is null) return false;
-            using var conn = new DBusConnection(DBusAddress.Session);
-            await conn.ConnectAsync();
-            var services = await conn.ListServicesAsync();
-            return services.Contains("org.freedesktop.secrets");
-        }
-        catch { return false; }
-    }
 
     public async Task StoreAsync(string entryName, byte[] data)
     {
