@@ -5,9 +5,6 @@ namespace SecretStore.Backends;
 
 public class LinuxSecretServiceProvider : ISecretStoreProvider
 {
-    private const string CollectionLabel = "sstore";
-    private const string CollectionAlias = "sstore";
-
     public string Name => "Linux-SecretService";
 
     public async ValueTask<bool> IsAvailableAsync()
@@ -29,24 +26,15 @@ public class LinuxSecretServiceProvider : ISecretStoreProvider
 
     private async Task EnsureInitializedAsync()
     {
-        if (svc is not null) return;
+        if (svc is not null && collection is not null) return;
 
         await initLock.WaitAsync();
         try
         {
-            if (svc is not null) return;
+            if (svc is not null && collection is not null) return;
 
             svc = await SecretService.ConnectAsync(EncryptionType.Dh);
-
-            try
-            {
-                collection = await svc.GetCollectionByAliasAsync(CollectionAlias);
-            }
-            catch
-            {
-                collection = await svc.CreateCollectionAsync(
-                    CollectionLabel, CollectionAlias);
-            }
+            collection = await svc.GetDefaultCollectionAsync();
         }
         finally { initLock.Release(); }
     }
@@ -72,7 +60,7 @@ public class LinuxSecretServiceProvider : ISecretStoreProvider
 
         var items = await collection!.SearchItemsAsync(
             new Dictionary<string, string> { ["service"] = "sstore", ["entry"] = entryName });
-        if (items.Count() == 0) return null;
+        if (items.Length == 0) return null;
 
         return await items[0].GetSecretAsync();
     }
@@ -84,7 +72,7 @@ public class LinuxSecretServiceProvider : ISecretStoreProvider
 
         var items = await collection!.SearchItemsAsync(
             new Dictionary<string, string> { ["service"] = "sstore", ["entry"] = entryName });
-        if (items.Count() == 0) return false;
+        if (items.Length == 0) return false;
 
         await items[0].DeleteAsync();
         return true;
@@ -97,6 +85,6 @@ public class LinuxSecretServiceProvider : ISecretStoreProvider
 
         var items = await collection!.SearchItemsAsync(
             new Dictionary<string, string> { ["service"] = "sstore", ["entry"] = entryName });
-        return items.Count() > 0;
+        return items.Length != 0;
     }
 }
