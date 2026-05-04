@@ -32,7 +32,8 @@ public class LinuxSecretServiceProvider : ISecretStoreProvider
 
             connection = DBusConnection.Session;
             service = new Service(connection, BusName, ServicePath.ToString());
-            var (result, _) = await service.OpenSessionAsync("plain", "");
+            var (result, _) = await service.OpenSessionAsync(
+                "plain", VariantValue.Array(Array.Empty<byte>()));
             session = result;
         }
         finally
@@ -117,7 +118,7 @@ public class LinuxSecretServiceProvider : ISecretStoreProvider
     private async Task<ObjectPath> GetOrCreateDefaultCollectionAsync()
     {
         var collectionPath = await service!.ReadAliasAsync("default");
-        if (collectionPath != "/")
+        if (collectionPath.ToString() != "/")
             return collectionPath;
 
         var properties = new Dictionary<string, VariantValue>

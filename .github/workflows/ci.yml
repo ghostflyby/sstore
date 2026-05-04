@@ -35,23 +35,22 @@ jobs:
             dbus dbus-x11 gnome-keyring \
             libkf5wallet-bin
 
-          # Start system D-Bus daemon
-          sudo mkdir -p /run/dbus
-          sudo dbus-daemon --system --fork 2>/dev/null || true
-
           # Start session D-Bus
           dbus-launch --sh-syntax > /tmp/dbus.env
           source /tmp/dbus.env
           echo "DBUS_SESSION_BUS_ADDRESS=$DBUS_SESSION_BUS_ADDRESS" >> $GITHUB_ENV
 
-          # Unlock GNOME Keyring (for libsecret/org.freedesktop.secrets)
-          echo "" | gnome-keyring-daemon --unlock --components=secrets 2>/dev/null || true
+          # Start GNOME Keyring daemon (registers org.freedesktop.secrets on D-Bus)
+          gnome-keyring-daemon --daemonize --components=secrets 2>/dev/null || true
+          sleep 1
+          echo "" | gnome-keyring-daemon --unlock 2>/dev/null || true
+          sleep 1
 
-          # Start KWallet daemon and create test wallet
-          /usr/bin/kwalletd5 --fork \
-            2>/dev/null || true
+          # Start KWallet daemon
+          /usr/bin/kwalletd5 --fork 2>/dev/null || true
+          sleep 1
           kwallet-query --create sstore --password "" 2>/dev/null || true
-          sleep 2
+          sleep 1
 
       - name: Restore
         run: dotnet restore
