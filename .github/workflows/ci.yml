@@ -33,7 +33,7 @@ jobs:
           sudo apt-get update -qq
           sudo apt-get install -y -qq \
             dbus gnome-keyring \
-            kwalletmanager kwallet-query
+            kwalletmanager
 
           # Start system D-Bus daemon
           sudo mkdir -p /run/dbus
