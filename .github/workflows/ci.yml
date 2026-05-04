@@ -31,18 +31,23 @@ jobs:
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y -qq \
-            dbus dbus-x11 gnome-keyring
+            dbus dbus-x11 gnome-keyring libsecret-tools
 
           # Start session D-Bus
           dbus-launch --sh-syntax > /tmp/dbus.env
           source /tmp/dbus.env
           echo "DBUS_SESSION_BUS_ADDRESS=$DBUS_SESSION_BUS_ADDRESS" >> $GITHUB_ENV
 
-          # Start GNOME Keyring daemon
+          # Start GNOME Keyring daemon (secrets component)
           gnome-keyring-daemon --daemonize --components=secrets
           sleep 2
-          printf "" | gnome-keyring-daemon --unlock || true
-          sleep 2
+
+          # Create default collection by storing a temporary secret.
+          # The default collection is created automatically on first use
+          # via secret-tool or the DBus Secrets Service API.
+          echo -n "ci-init" | secret-tool store --label="sstore-ci" test sstore-ci
+          secret-tool clear test sstore-ci
+          sleep 1
 
       - name: Restore
         run: dotnet restore
