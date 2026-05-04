@@ -32,7 +32,7 @@ public class LinuxSecretServiceProvider : ISecretStoreProvider
 
             connection = DBusConnection.Session;
             service = new Service(connection, BusName, ServicePath.ToString());
-            var (result, _) = await service.OpenSessionAsync("plain", default(VariantValue));
+            var (result, _) = await service.OpenSessionAsync("plain", "");
             session = result;
         }
         finally
@@ -52,7 +52,12 @@ public class LinuxSecretServiceProvider : ISecretStoreProvider
 
         var properties = new Dictionary<string, VariantValue>
         {
-            ["org.freedesktop.Secret.Item.Label"] = $"sstore: {entryName}"
+            ["org.freedesktop.Secret.Item.Label"] = $"sstore: {entryName}",
+            ["org.freedesktop.Secret.Item.Attributes"] = new Dict<string, VariantValue>
+            {
+                ["service"] = "sstore",
+                ["entry"] = entryName
+            }
         };
 
         // D-Bus struct (oayays): (ObjectPath session, byte[] value, byte[] parameters, string content_type)
@@ -112,7 +117,7 @@ public class LinuxSecretServiceProvider : ISecretStoreProvider
     private async Task<ObjectPath> GetOrCreateDefaultCollectionAsync()
     {
         var collectionPath = await service!.ReadAliasAsync("default");
-        if (collectionPath.ToString() != "/")
+        if (collectionPath != "/")
             return collectionPath;
 
         var properties = new Dictionary<string, VariantValue>
