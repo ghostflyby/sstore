@@ -18,28 +18,26 @@ public partial class MacOSKeychainProvider : ISecretStoreProvider
 
     public Task StoreAsync(string entryName, byte[] data)
     {
-        var itemRef = IntPtr.Zero;
-        try
-        {
-            var rc = SecKeychainAddGenericPassword(
-                IntPtr.Zero,                    // default keychain
-                (uint)"sstore".Length,          // service name length
-                "sstore",
-                (uint)entryName.Length,         // account name length
-                entryName,
-                (uint)data.Length,              // password length
-                data,
-                out itemRef);
+        // Delete existing entry first to handle overwrite (errSecDuplicateItem)
+        if (FindItem(entryName, out var existingRef))
+            SecKeychainItemDelete(existingRef);
 
-            if (rc != ErrSecSuccess)
-                throw new InvalidOperationException(
-                    $"SecKeychainAddGenericPassword failed: {SecurityErrorMessage(rc)}");
-        }
-        finally
-        {
-            if (itemRef != IntPtr.Zero)
-                CFRelease(itemRef);
-        }
+        var rc = SecKeychainAddGenericPassword(
+            IntPtr.Zero,                    // default keychain
+            (uint)"sstore".Length,          // service name length
+            "sstore",
+            (uint)entryName.Length,         // account name length
+            entryName,
+            (uint)data.Length,              // password length
+            data,
+            out var itemRef);
+
+        if (rc != ErrSecSuccess)
+            throw new InvalidOperationException(
+                $"SecKeychainAddGenericPassword failed: {SecurityErrorMessage(rc)}");
+
+        if (itemRef != IntPtr.Zero)
+            CFRelease(itemRef);
 
         return Task.CompletedTask;
     }
@@ -88,7 +86,7 @@ public partial class MacOSKeychainProvider : ISecretStoreProvider
             "sstore",
             (uint)entryName.Length,
             entryName,
-            out var passwordLength,
+            out _,
             out var passwordData,
             out var itemRef);
 
@@ -160,6 +158,24 @@ public partial class MacOSKeychainProvider : ISecretStoreProvider
     private static partial void CFRelease(IntPtr cf);
 
     // ── Helpers ────────────────────────────────────────────────────────────
+
+    private static bool FindItem(string entryName, out IntPtr itemRef)
+    {
+        var rc = SecKeychainFindGenericPassword(
+            IntPtr.Zero,
+            (uint)"sstore".Length,
+            "sstore",
+            (uint)entryName.Length,
+            entryName,
+            out _,
+            out var passwordData,
+            out itemRef);
+
+        if (passwordData != IntPtr.Zero)
+            SecKeychainItemFreeContent(IntPtr.Zero, passwordData);
+
+        return rc == ErrSecSuccess && itemRef != IntPtr.Zero;
+    }
 
     private static string SecurityErrorMessage(int status)
     {

@@ -6,6 +6,10 @@ on:
   pull_request:
     branches: [main]
 
+env:
+  DOTNET_CLI_TELEMETRY_OPTOUT: 1
+  TESTINGPLATFORM_TELEMETRY_OPTOUT: 1
+
 jobs:
   build-and-test:
     strategy:
@@ -21,6 +25,20 @@ jobs:
         uses: actions/setup-dotnet@v4
         with:
           dotnet-version: 10.0.x
+
+      # ── Linux: start dbus + gnome-keyring for libsecret tests ────
+      - name: Setup D-Bus and GNOME Keyring (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq dbus gnome-keyring
+          sudo mkdir -p /run/dbus
+          sudo dbus-daemon --system --fork 2>/dev/null || true
+          dbus-launch --sh-syntax > /tmp/dbus.env
+          source /tmp/dbus.env
+          echo "DBUS_SESSION_BUS_ADDRESS=$DBUS_SESSION_BUS_ADDRESS" >> $GITHUB_ENV
+          echo "" | gnome-keyring-daemon --unlock --components=secrets 2>/dev/null || true
+          sleep 1
 
       - name: Restore
         run: dotnet restore
