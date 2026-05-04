@@ -1,9 +1,10 @@
 using System.Security.Cryptography;
+using System.Text.Json;
 
 namespace SecretStore;
 
 /// <summary>Coordinates vault-backed encrypted store lifecycle and CRUD.</summary>
-public class StoreManager(ISecretStoreProvider vault)
+public class StoreManager(ISecretStoreProvider vault, JsonSerializerOptions? jsonOptions = null)
 {
     private static readonly string StoreDir = Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),
@@ -11,7 +12,7 @@ public class StoreManager(ISecretStoreProvider vault)
 
     private const string MasterKeyName = "sstore-master-key";
 
-    private readonly EncryptedJsonStore store = new(StorePath);
+    private readonly EncryptedJsonStore store = new(StorePath, jsonOptions);
     private byte[]? masterKey;
 
     public ISecretStoreProvider Vault { get; } = vault ?? throw new ArgumentNullException(nameof(vault));
