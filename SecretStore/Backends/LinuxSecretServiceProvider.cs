@@ -8,6 +8,7 @@ public class LinuxSecretServiceProvider : ISecretStoreProvider
 {
     private const string BusName = "org.freedesktop.secrets";
     private static readonly ObjectPath ServicePath = new("/org/freedesktop/secrets");
+    private const string CollectionLabel = "sstore";
 
     private static readonly byte[] OakleyGroup2Prime = Convert.FromHexString(
         "FFFFFFFFFFFFFFFFC90FDAA22168C234C4C6628B80DC1CD1" +
@@ -44,6 +45,7 @@ public class LinuxSecretServiceProvider : ISecretStoreProvider
     private Service? service;
     private byte[]? aesKey;
     private ObjectPath session;
+    private ObjectPath collectionPath;
     private readonly SemaphoreSlim initLock = new(1, 1);
 
     private async Task EnsureInitializedAsync()
@@ -76,7 +78,6 @@ public class LinuxSecretServiceProvider : ISecretStoreProvider
             var y = BigInteger.ModPow(g, x, p);
             var clientKey = EncodeBigEndianFixed(y, 128);
 
-            // OpenSession returns (Variant output, ObjectPath result)
             var (outputVar, sesPath) = await service.OpenSessionAsync(
                 "dh-ietf1024-sha256-aes128-cbc-pkcs7",
                 VariantValue.Array(clientKey));
@@ -88,6 +89,14 @@ public class LinuxSecretServiceProvider : ISecretStoreProvider
 
             var sharedBytes = EncodeBigEndianFixed(shared, 128);
             aesKey = SHA256.HashData(sharedBytes).AsSpan(0, 16).ToArray();
+
+            // Create or retrieve the sstore collection
+            var properties = new Dictionary<string, VariantValue>
+            {
+                ["org.freedesktop.Secret.Collection.Label"] = CollectionLabel
+            };
+            var (collPath, _) = await service.CreateCollectionAsync(properties, "default");
+            collectionPath = collPath;
         }
         finally
         {
@@ -101,7 +110,6 @@ public class LinuxSecretServiceProvider : ISecretStoreProvider
         ArgumentNullException.ThrowIfNull(data);
         await EnsureInitializedAsync();
 
-        var collectionPath = await GetOrCreateDefaultCollectionAsync();
         var collection = new Collection(connection!, BusName, collectionPath.ToString());
 
         var iv = RandomNumberGenerator.GetBytes(16);
@@ -166,24 +174,8 @@ public class LinuxSecretServiceProvider : ISecretStoreProvider
             ["entry"] = entryName
         };
 
-        // SearchItems returns (ao unlocked, ao locked)
         var (unlocked, _) = await service!.SearchItemsAsync(attributes);
         return unlocked;
-    }
-
-    private async Task<ObjectPath> GetOrCreateDefaultCollectionAsync()
-    {
-        var collectionPath = await service!.ReadAliasAsync("default");
-        if (collectionPath.ToString() != "/")
-            return collectionPath;
-
-        var properties = new Dictionary<string, VariantValue>
-        {
-            ["org.freedesktop.Secret.Collection.Label"] = "sstore"
-        };
-
-        var (newCollection, _) = await service.CreateCollectionAsync(properties, "default");
-        return newCollection;
     }
 
     private static byte[] AesEncrypt(byte[] plaintext, byte[] key, byte[] iv)
