@@ -14,7 +14,6 @@ public static class BackendFactory
     public static ISecretStoreProvider? CreateBestAvailable()
     {
         // Lazy-register built-in providers on first call.
-        // The macOS provider registers itself via its Registration class.
         RegisterBuiltIn();
 
         foreach (var factory in _factories)
@@ -35,5 +34,6 @@ public static class BackendFactory
         Register(() => new Backends.WindowsCredentialManagerProvider());
         Register(() => new Backends.LinuxSecretServiceProvider());
         Register(() => new Backends.LinuxKWalletProvider());
+        Register(() => new Backends.MacOSKeychainProvider());
     }
 }

@@ -2,7 +2,7 @@ using System.Diagnostics;
 using System.Text;
 using System.Runtime.InteropServices;
 
-namespace SecretStore.MacOS;
+namespace SecretStore.Backends;
 
 /// <summary>
 /// macOS Keychain backend via the built-in <c>security</c> CLI tool.

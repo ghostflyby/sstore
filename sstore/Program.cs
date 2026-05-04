@@ -2,11 +2,6 @@ using System.CommandLine;
 using System.CommandLine.Parsing;
 using SecretStore;
 
-// ── Register backends ──────────────────────────────────────────────────────
-// Built-in (Windows CredMan, Linux secret-tool / kwallet-query) register
-// automatically on first access to BackendFactory.
-SecretStore.MacOS.Registration.Register();
-
 // ── Build CLI ──────────────────────────────────────────────────────────────
 var root = new RootCommand("Cross-platform secret key-value store");
 var initCmd = new Command("init", "Initialize a new secret store");
