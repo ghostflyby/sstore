@@ -26,6 +26,8 @@ jobs:
         with:
           dotnet-version: 10.0.x
           cache: true
+          cache-dependency-path: |
+            **/packages.lock.json
 
       - name: Install Secret Service dependencies (Linux)
         if: runner.os == 'Linux'
