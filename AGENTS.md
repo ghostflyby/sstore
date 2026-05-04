@@ -53,30 +53,6 @@ dotnet run --project sstore -- --help
 
 ### Testing: MSTest + Microsoft.Testing.Platform
 - Uses MSTest 3.x with `EnableMSTestRunner=true` (native MTP runner).
-- `dotnet test` is incompatible with MTP; use `dotnet run --project SecretStore.Tests`.
-- In-memory vault (`InMemoryVaultProvider`) for StoreManager tests.
-
-### Platform Backend Selection
-1. **macOS** → `MacOSKeychainProvider` (shell `/usr/bin/security`)
-2. **Windows** → `WindowsCredentialManagerProvider` (P/Invoke `advapi32.dll`)
-3. **Linux/GNOME** → `LinuxSecretServiceProvider` (shell `secret-tool`)
-4. **Linux/KDE** → `LinuxKWalletProvider` (shell `kwallet-query`)
-
-All backends compiled into every build; `IsAvailable` gates on runtime platform detection.
-
-## API Surface
-
-```csharp
-public interface ISecretStoreProvider
-{
-    string Name { get; }
-    bool IsAvailable { get; }
-    Task StoreAsync(string entryName, byte[] data);
-    Task<byte[]?> RetrieveAsync(string entryName);
-    Task<bool> DeleteAsync(string entryName);
-    Task<bool> ContainsAsync(string entryName);
-}
-```
 
 ## CLI Commands (`sstore`)
 
@@ -88,10 +64,3 @@ sstore list              — list all stored keys
 sstore delete <key>      — remove a key-value pair
 sstore info              — show backend, store path, initialized state, entry count
 ```
-
-## Known Issues
-
-- **macOS Keychain write access**: `security add-generic-password` may return
-  `errSecAuthFailed` (exit 161) if terminal hasn't been granted Keychain access.
-- **Linux backends**: Use `secret-tool` / `kwallet-query` shell commands.
-- **Windows backend**: Untested on actual Windows.

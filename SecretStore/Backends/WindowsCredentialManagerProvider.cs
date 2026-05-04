@@ -3,10 +3,25 @@ using System.Runtime.InteropServices;
 namespace SecretStore.Backends;
 
 /// <summary>Windows Credential Manager backend via P/Invoke.</summary>
-public partial class WindowsCredentialManagerProvider : ISecretStoreProvider
+internal partial class WindowsCredentialManagerProvider : ISecretStoreProvider
 {
+    private WindowsCredentialManagerProvider()
+    {
+    }
+
+    public static ValueTask<ISecretStoreProvider> CreateAsync()
+    {
+        try
+        {
+            return ValueTask.FromResult<ISecretStoreProvider>(new WindowsCredentialManagerProvider());
+        }
+        catch (Exception exception)
+        {
+            return ValueTask.FromException<ISecretStoreProvider>(exception);
+        }
+    }
+
     public string Name => "Windows-CredentialManager";
-    public bool IsAvailable => RuntimeInformation.IsOSPlatform(OSPlatform.Windows);
 
     private const uint CredTypeGeneric = 1;
     private const uint CredPersistLocalMachine = 2;
@@ -20,7 +35,6 @@ public partial class WindowsCredentialManagerProvider : ISecretStoreProvider
         try
         {
             Marshal.Copy(data, 0, blob, data.Length);
-
             var cred = new CredentialW
             {
                 Type = CredTypeGeneric,
@@ -51,13 +65,11 @@ public partial class WindowsCredentialManagerProvider : ISecretStoreProvider
         var target = SecretTargetName(entryName);
         if (!CredReadW(target, CredTypeGeneric, 0, out var pCred))
             return Task.FromResult<byte[]?>(null);
-
         try
         {
             var cred = Marshal.PtrToStructure<CredentialW>(pCred);
             if (cred.CredentialBlob == IntPtr.Zero || cred.CredentialBlobSize == 0)
                 return Task.FromResult<byte[]?>(null);
-
             var result = new byte[cred.CredentialBlobSize];
             Marshal.Copy(cred.CredentialBlob, result, 0, result.Length);
             return Task.FromResult<byte[]?>(result);
