@@ -26,29 +26,12 @@ jobs:
         with:
           dotnet-version: 10.0.x
 
-      - name: Setup D-Bus and Secret Services (Linux)
+      - name: Install Secret Service dependencies (Linux)
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y -qq \
-            dbus dbus-x11 gnome-keyring
-
-          # Start session D-Bus
-          eval $(dbus-launch --sh-syntax)
-          echo "DBUS_SESSION_BUS_ADDRESS=$DBUS_SESSION_BUS_ADDRESS" >> $GITHUB_ENV
-
-          # Start GNOME Keyring daemon and capture its env vars
-          # (GNOME_KEYRING_CONTROL is needed by --unlock)
-          eval $(gnome-keyring-daemon --daemonize --components=secrets)
-          echo "GNOME_KEYRING_CONTROL=$GNOME_KEYRING_CONTROL" >> $GITHUB_ENV
-          sleep 2
-
-          # Create / unlock the login keyring.
-          # gnome-keyring-daemon(1): '--unlock — Read a password from stdin,
-          # and use it to unlock the login keyring or create it if the login
-          # keyring does not exist.'
-          echo -n "ci" | gnome-keyring-daemon --unlock
-          sleep 1
+            dbus dbus-x11 gnome-keyring libsecret-tools
 
       - name: Restore
         run: dotnet restore
@@ -56,5 +39,28 @@ jobs:
       - name: Build
         run: dotnet build --no-restore -c Release
 
-      - name: Test
+      - name: Test (Linux)
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          dbus-run-session -- bash -euxo pipefail <<'EOF'
+          export KEYRING_PASSWORD=ci
+
+          printf '%s\n' "$KEYRING_PASSWORD" |
+            gnome-keyring-daemon --unlock --components=secrets --foreground &
+
+          for i in {1..20}; do
+            if secret-tool store --label='ci-test' ci test <<< 'ok' 2>/dev/null; then
+              break
+            fi
+            sleep 0.2
+          done
+
+          test "$(secret-tool lookup ci test)" = "ok"
+
+          dotnet run --project SecretStore.Tests --no-build -c Release
+          EOF
+
+      - name: Test (non-Linux)
+        if: runner.os != 'Linux'
         run: dotnet run --project SecretStore.Tests --no-build -c Release
