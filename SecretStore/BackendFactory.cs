@@ -11,15 +11,14 @@ public static class BackendFactory
         Factories.Add(factory);
 
     /// <summary>Create the first available provider, or null if none apply.</summary>
-    public static ISecretStoreProvider? CreateBestAvailable()
+    public static async ValueTask<ISecretStoreProvider?> CreateBestAvailableAsync()
     {
-        // Lazy-register built-in providers on first call.
         RegisterBuiltIn();
 
         foreach (var factory in Factories)
         {
             var provider = factory();
-            if (provider.IsAvailable)
+            if (await provider.IsAvailableAsync())
                 return provider;
         }
 
@@ -33,7 +32,6 @@ public static class BackendFactory
 
         Register(() => new Backends.WindowsCredentialManagerProvider());
         Register(() => new Backends.LinuxSecretServiceProvider());
-        Register(() => new Backends.LinuxKWalletProvider());
         Register(() => new Backends.MacOSKeychainProvider());
     }
 }

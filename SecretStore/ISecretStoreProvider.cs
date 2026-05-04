@@ -4,7 +4,7 @@ namespace SecretStore;
 public interface ISecretStoreProvider
 {
     string Name { get; }
-    bool IsAvailable { get; }
+    ValueTask<bool> IsAvailableAsync();
     Task StoreAsync(string entryName, byte[] data);
     Task<byte[]?> RetrieveAsync(string entryName);
     Task<bool> DeleteAsync(string entryName);

@@ -14,7 +14,8 @@ public partial class MacOSKeychainProvider : ISecretStoreProvider
     private const int ErrSecItemNotFound = -25300;
 
     public string Name => "macOS-Keychain";
-    public bool IsAvailable => RuntimeInformation.IsOSPlatform(OSPlatform.OSX);
+    public ValueTask<bool> IsAvailableAsync() =>
+        ValueTask.FromResult(RuntimeInformation.IsOSPlatform(OSPlatform.OSX));
 
     public Task StoreAsync(string entryName, byte[] data)
     {

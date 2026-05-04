@@ -31,8 +31,7 @@ jobs:
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y -qq \
-            dbus dbus-x11 gnome-keyring \
-            libkf5wallet-bin
+            dbus dbus-x11 gnome-keyring
 
           # Start session D-Bus
           dbus-launch --sh-syntax > /tmp/dbus.env
@@ -42,16 +41,8 @@ jobs:
           # Start GNOME Keyring daemon
           gnome-keyring-daemon --daemonize --components=secrets
           sleep 2
-
-          # Unlock with empty password (printf sends no bytes; echo would send '\n')
           printf "" | gnome-keyring-daemon --unlock || true
           sleep 2
-
-          # Start KWallet daemon
-          /usr/bin/kwalletd5 --fork 2>/dev/null || true
-          sleep 1
-          kwallet-query --create sstore --password "" 2>/dev/null || true
-          sleep 1
 
       - name: Restore
         run: dotnet restore

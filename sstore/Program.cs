@@ -29,7 +29,7 @@ root.Add(infoCmd);
 // ── Handlers ───────────────────────────────────────────────────────────────
 initCmd.SetAction(async _ =>
 {
-    var provider = BackendFactory.CreateBestAvailable()
+    var provider = await BackendFactory.CreateBestAvailableAsync()
                    ?? throw new InvalidOperationException(
                        "No platform secret-store backend available. " +
                        "Ensure you're on a supported OS with a desktop session.");
@@ -120,7 +120,7 @@ deleteCmd.SetAction(async parseResult =>
 
 infoCmd.SetAction(async _ =>
 {
-    var provider = BackendFactory.CreateBestAvailable();
+    var provider = await BackendFactory.CreateBestAvailableAsync();
     if (provider is null)
     {
         Console.WriteLine("No platform secret-store backend detected.");
@@ -146,7 +146,7 @@ infoCmd.SetAction(async _ =>
 // ── Helpers ────────────────────────────────────────────────────────────────
 async Task<(StoreManager? Manager, int ExitCode)> OpenStoreAsync()
 {
-    var provider = BackendFactory.CreateBestAvailable();
+    var provider = await BackendFactory.CreateBestAvailableAsync();
     if (provider is null)
     {
         Console.Error.WriteLine("No platform secret-store backend available.");

@@ -4,16 +4,16 @@ namespace SecretStore.Tests;
 public class BackendFactoryTests
 {
     [TestMethod]
-    public void CreateBestAvailable_does_not_throw()
+    public async Task CreateBestAvailable_does_not_throw()
     {
-        try { BackendFactory.CreateBestAvailable(); }
+        try { await BackendFactory.CreateBestAvailableAsync(); }
         catch { Assert.Fail("CreateBestAvailable threw"); }
     }
 
     [TestMethod]
-    public void CreateBestAvailable_returns_first_available_provider()
+    public async Task CreateBestAvailable_returns_first_available_provider()
     {
-        var provider = BackendFactory.CreateBestAvailable();
+        var provider = await BackendFactory.CreateBestAvailableAsync();
 
         if (!OperatingSystem.IsMacOS()) return;
         Assert.IsNotNull(provider);
@@ -21,14 +21,12 @@ public class BackendFactoryTests
     }
 
     [TestMethod]
-    public void Registration_order_is_respected()
+    public async Task Registration_order_is_respected()
     {
-        // Register a "never available" provider AFTER built-ins
-        // The built-in (MacOS-Keychain on macOS) should still be selected
         var unavailable = new NeverAvailableProvider();
         BackendFactory.Register(() => unavailable);
 
-        var provider = BackendFactory.CreateBestAvailable();
+        var provider = await BackendFactory.CreateBestAvailableAsync();
 
         if (!OperatingSystem.IsMacOS()) return;
         Assert.IsNotNull(provider);
@@ -38,7 +36,7 @@ public class BackendFactoryTests
     private class NeverAvailableProvider : ISecretStoreProvider
     {
         public string Name => "NeverAvailable";
-        public bool IsAvailable => false;
+        public ValueTask<bool> IsAvailableAsync() => ValueTask.FromResult(false);
         public Task StoreAsync(string entryName, byte[] data) => Task.CompletedTask;
         public Task<byte[]?> RetrieveAsync(string entryName) => Task.FromResult<byte[]?>(null);
         public Task<bool> DeleteAsync(string entryName) => Task.FromResult(false);

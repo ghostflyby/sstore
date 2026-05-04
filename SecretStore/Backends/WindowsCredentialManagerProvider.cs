@@ -6,7 +6,8 @@ namespace SecretStore.Backends;
 public partial class WindowsCredentialManagerProvider : ISecretStoreProvider
 {
     public string Name => "Windows-CredentialManager";
-    public bool IsAvailable => RuntimeInformation.IsOSPlatform(OSPlatform.Windows);
+    public ValueTask<bool> IsAvailableAsync() =>
+        ValueTask.FromResult(RuntimeInformation.IsOSPlatform(OSPlatform.Windows));
 
     private const uint CredTypeGeneric = 1;
     private const uint CredPersistLocalMachine = 2;
