@@ -1,18 +1,17 @@
 using System.Security.Cryptography;
-using System.Text.Json;
 
 namespace SecretStore;
 
 /// <summary>Coordinates vault-backed encrypted store lifecycle and CRUD.</summary>
-public class StoreManager(ISecretStoreProvider vault, JsonSerializerOptions jsonOptions)
+public class StoreManager(ISecretStoreProvider vault)
 {
+    private const string MasterKeyName = "sstore-master-key";
+
     private static readonly string StoreDir = Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),
         ".sstore");
 
-    private const string MasterKeyName = "sstore-master-key";
-
-    private readonly EncryptedJsonStore store = new(StorePath, jsonOptions);
+    private readonly EncryptedJsonStore store = new(StorePath);
     private byte[]? masterKey;
 
     public ISecretStoreProvider Vault { get; } = vault ?? throw new ArgumentNullException(nameof(vault));
@@ -21,8 +20,10 @@ public class StoreManager(ISecretStoreProvider vault, JsonSerializerOptions json
 
     public bool IsReady => masterKey is { Length: 32 };
 
-    public async Task<bool> IsInitializedAsync() =>
-        await Vault.ContainsAsync(MasterKeyName);
+    public async Task<bool> IsInitializedAsync()
+    {
+        return await Vault.ContainsAsync(MasterKeyName);
+    }
 
     /// <summary>Initialize a brand-new store: generate master key, vault it, create empty encrypted file.</summary>
     public async Task InitializeAsync()

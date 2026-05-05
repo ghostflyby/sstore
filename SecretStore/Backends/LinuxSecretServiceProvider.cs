@@ -1,12 +1,11 @@
-using Tmds.DBus.Protocol;
 using DBus.Services.Secrets;
 
 namespace SecretStore.Backends;
 
 internal class LinuxSecretServiceProvider : ISecretStoreProvider
 {
-    private readonly SecretService svc;
     private readonly Collection collection;
+    private readonly SecretService svc;
 
     private LinuxSecretServiceProvider(SecretService svc, Collection collection)
     {
@@ -40,7 +39,7 @@ internal class LinuxSecretServiceProvider : ISecretStoreProvider
         await collection.CreateItemAsync(
             $"sstore: {entryName}",
             new Dictionary<string, string> { ["service"] = "sstore", ["entry"] = entryName },
-            data, "application/octet-stream", replace: true);
+            data, "application/octet-stream", true);
     }
 
     public async Task<byte[]?> RetrieveAsync(string entryName)

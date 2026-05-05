@@ -1,16 +1,9 @@
-using System.Text.Json;
-using System.Text.Json.Serialization;
-
 namespace SecretStore.Tests;
 
 [TestClass]
 public class EncryptedJsonStoreTests : IDisposable
 {
     private readonly string tempFile = Path.Combine(Path.GetTempPath(), $"sstore_test_{Guid.NewGuid():n}.tmp");
-    private static readonly JsonSerializerOptions TestJsonOptions = new()
-    {
-        TypeInfoResolver = MyJsonContext.Default
-    };
 
     public void Dispose()
     {
@@ -18,7 +11,10 @@ public class EncryptedJsonStoreTests : IDisposable
             File.Delete(tempFile);
     }
 
-    private EncryptedJsonStore CreateStore() => new(tempFile, TestJsonOptions);
+    private EncryptedJsonStore CreateStore()
+    {
+        return new EncryptedJsonStore(tempFile);
+    }
 
     // ── Initial state ──────────────────────────────────────────────────────
 
@@ -213,7 +209,3 @@ public class EncryptedJsonStoreTests : IDisposable
 
     private static byte[] RandomKey() => RandomNumberGenerator.GetBytes(32);
 }
-
-/// <summary>Source-generated JSON serializer context for AOT-safe serialization.</summary>
-[JsonSerializable(typeof(Dictionary<string, string>))]
-internal partial class MyJsonContext : JsonSerializerContext;

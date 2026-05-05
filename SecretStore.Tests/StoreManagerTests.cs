@@ -1,4 +1,3 @@
-using System.Text.Json;
 using SecretStore.Tests.Fakes;
 
 namespace SecretStore.Tests;
@@ -6,23 +5,18 @@ namespace SecretStore.Tests;
 [TestClass]
 public class StoreManagerTests : IDisposable
 {
-    private readonly InMemoryVaultProvider vault;
-    private readonly StoreManager manager;
-
-    private static readonly JsonSerializerOptions TestJsonOptions = new()
-    {
-        TypeInfoResolver = MyJsonContext.Default
-    };
-
     private static readonly string StorePath = Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),
         ".sstore", "store.enc");
+
+    private readonly StoreManager manager;
+    private readonly InMemoryVaultProvider vault;
 
     public StoreManagerTests()
     {
         CleanStore();
         vault = new InMemoryVaultProvider();
-        manager = new StoreManager(vault, TestJsonOptions);
+        manager = new StoreManager(vault);
     }
 
     public void Dispose()
@@ -81,8 +75,7 @@ public class StoreManagerTests : IDisposable
     public async Task InitializeAsync_throws_if_already_initialized()
     {
         await manager.InitializeAsync();
-        var ex = await Assert.ThrowsExactlyAsync<InvalidOperationException>(
-            () => manager.InitializeAsync());
+        var ex = await Assert.ThrowsExactlyAsync<InvalidOperationException>(() => manager.InitializeAsync());
         StringAssert.Contains(ex.Message, "already initialized");
     }
 
@@ -168,15 +161,14 @@ public class StoreManagerTests : IDisposable
         await manager.InitializeAsync();
         await manager.SetAsync("persist-me", "yes");
 
-        var mgr2 = new StoreManager(vault, TestJsonOptions);
+        var mgr2 = new StoreManager(vault);
         Assert.AreEqual("yes", await mgr2.GetAsync("persist-me"));
     }
 
     [TestMethod]
     public async Task Get_throws_if_not_initialized()
     {
-        var ex = await Assert.ThrowsExactlyAsync<InvalidOperationException>(
-            () => manager.GetAsync("anything"));
+        var ex = await Assert.ThrowsExactlyAsync<InvalidOperationException>(() => manager.GetAsync("anything"));
         StringAssert.Contains(ex.Message, "not initialized");
     }
 
@@ -186,6 +178,6 @@ public class StoreManagerTests : IDisposable
     public void Constructor_throws_on_null_vault()
     {
         // ReSharper disable once NullableWarningSuppressionIsUsed
-        Assert.ThrowsExactly<ArgumentNullException>(() => _ = new StoreManager(null!, TestJsonOptions));
+        Assert.ThrowsExactly<ArgumentNullException>(() => _ = new StoreManager(null!));
     }
 }
