@@ -1,13 +1,17 @@
+using SecretStore.Backends;
+
 namespace SecretStore;
 
 public static class BackendFactory
 {
     public static async ValueTask<ISecretStoreProvider> CreateBestAvailableAsync()
     {
-        return await Create<ISecretStoreProvider>();
-    }
-    private static ValueTask<ISecretStoreProvider> Create<TProvider>() where TProvider : ISecretStoreProvider
-    {
-        return TProvider.CreateAsync();
+#if WINDOWS
+        return await WindowsCredentialManagerProvider.CreateAsync();
+#elif LINUX
+        return await LinuxSecretServiceProvider.CreateAsync();
+#elif MACOS
+        return await MacOSKeychainProvider.CreateAsync();
+#endif
     }
 }
