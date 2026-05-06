@@ -8,8 +8,8 @@ public class StoreManager(ISecretStoreProvider vault)
     private const string MasterKeyName = "sstore-master-key";
 
     private static readonly string StoreDir = Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),
-        ".sstore");
+        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+        "sstore");
 
     private readonly EncryptedJsonStore store = new(StorePath);
     private byte[]? masterKey;
