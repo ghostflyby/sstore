@@ -56,6 +56,18 @@ public class StoreManagerTests : IDisposable
         Assert.IsFalse(await manager.IsInitializedAsync());
     }
 
+    [TestMethod]
+    public async Task IsInitializedAsync_uses_metadata_without_authentication()
+    {
+        await manager.InitializeAsync();
+        vault.ResetCallCounts();
+
+        Assert.IsTrue(await manager.IsInitializedAsync());
+        Assert.AreEqual(1, vault.MetadataCalls);
+        Assert.AreEqual(0, vault.RetrieveCalls);
+        Assert.AreEqual(0, vault.AuthenticationPrompts);
+    }
+
     // ── Initialize ─────────────────────────────────────────────────────────
 
     [TestMethod]
@@ -166,10 +178,61 @@ public class StoreManagerTests : IDisposable
     }
 
     [TestMethod]
+    public async Task OpenAsync_retrieves_master_key_and_authenticates()
+    {
+        await manager.InitializeAsync();
+        var mgr2 = new StoreManager(vault);
+        vault.ResetCallCounts();
+
+        await mgr2.OpenAsync();
+
+        Assert.IsTrue(mgr2.IsReady);
+        Assert.AreEqual(1, vault.RetrieveCalls);
+        Assert.AreEqual(1, vault.AuthenticationPrompts);
+    }
+
+    [TestMethod]
     public async Task Get_throws_if_not_initialized()
     {
         var ex = await Assert.ThrowsExactlyAsync<InvalidOperationException>(() => manager.GetAsync("anything"));
         StringAssert.Contains(ex.Message, "not initialized");
+    }
+
+    [TestMethod]
+    public async Task OpenAsync_surfaces_authentication_cancellation()
+    {
+        await manager.InitializeAsync();
+        var mgr2 = new StoreManager(vault);
+        vault.NextAuthenticationFailure = new SecretStoreAuthenticationException(
+            "Device authentication canceled.");
+
+        var ex = await Assert.ThrowsExactlyAsync<SecretStoreAuthenticationException>(mgr2.OpenAsync);
+        Assert.Contains("canceled", ex.Message);
+    }
+
+    [TestMethod]
+    public async Task OpenAsync_surfaces_unavailable_authentication()
+    {
+        await manager.InitializeAsync();
+        var mgr2 = new StoreManager(vault);
+        vault.NextAuthenticationFailure = new SecretStoreAuthenticationException(
+            "Device authentication is unavailable.");
+
+        var ex = await Assert.ThrowsExactlyAsync<SecretStoreAuthenticationException>(mgr2.OpenAsync);
+        Assert.Contains("unavailable", ex.Message);
+    }
+
+    [TestMethod]
+    public async Task OpenAsync_rejects_old_unverified_master_key()
+    {
+        var key = RandomNumberGenerator.GetBytes(32);
+        await vault.StoreUnverifiedAsync("sstore-master-key", key);
+
+        var ex = await Assert.ThrowsExactlyAsync<UnverifiedVaultEntryException>(() => manager.OpenAsync());
+        Assert.Contains("without user verification", ex.Message);
+        Assert.Contains("Reinitialize", ex.Message);
+        Assert.AreEqual(0, vault.RetrieveCalls);
+        Assert.AreEqual(0, vault.AuthenticationPrompts);
     }
 
     // ── Error handling ─────────────────────────────────────────────────────

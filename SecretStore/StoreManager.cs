@@ -5,7 +5,12 @@ namespace SecretStore;
 /// <summary>Coordinates vault-backed encrypted store lifecycle and CRUD.</summary>
 public class StoreManager(ISecretStoreProvider vault)
 {
-    private const string MasterKeyName = "sstore-master-key";
+    private const string LegacyMasterKeyName = "sstore-master-key";
+    private const string MasterKeyName = "sstore-master-key-v2";
+
+    private const string UnverifiedMasterKeyMessage =
+        "The sstore master key was created without user verification. " +
+        "Reinitialize the store by deleting the existing vault entry and running 'sstore init' again.";
 
     private static readonly string StoreDir = Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
@@ -22,7 +27,11 @@ public class StoreManager(ISecretStoreProvider vault)
 
     public async Task<bool> IsInitializedAsync()
     {
-        return await Vault.ContainsAsync(MasterKeyName);
+        var metadata = await Vault.GetMetadataAsync(MasterKeyName);
+        if (metadata.Exists) return true;
+
+        var legacyMetadata = await Vault.GetMetadataAsync(LegacyMasterKeyName);
+        return legacyMetadata.Exists;
     }
 
     /// <summary>Initialize a brand-new store: generate master key, vault it, create empty encrypted file.</summary>
@@ -42,9 +51,26 @@ public class StoreManager(ISecretStoreProvider vault)
     /// <summary>Open an existing store by retrieving the master key from the vault.</summary>
     public async Task OpenAsync()
     {
+        var metadata = await Vault.GetMetadataAsync(MasterKeyName);
+        if (!metadata.Exists)
+        {
+            var legacyMetadata = await Vault.GetMetadataAsync(LegacyMasterKeyName);
+            if (legacyMetadata.Exists)
+                throw new UnverifiedVaultEntryException(UnverifiedMasterKeyMessage);
+
+            throw new InvalidOperationException(
+                "Store is not initialized. Run 'sstore init' first.");
+        }
+
+        if (!metadata.RequiresUserVerification)
+            throw new UnverifiedVaultEntryException(UnverifiedMasterKeyMessage);
+
         masterKey = await Vault.RetrieveAsync(MasterKeyName)
                     ?? throw new InvalidOperationException(
                         "Store is not initialized. Run 'sstore init' first.");
+
+        if (masterKey.Length != 32)
+            throw new InvalidOperationException("Vault master key is invalid. Reinitialize the store.");
 
         if (store.Exists)
             await store.LoadAsync(masterKey);

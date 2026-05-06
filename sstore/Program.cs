@@ -1,5 +1,4 @@
 using System.CommandLine;
-using System.Text.Json.Serialization;
 using SecretStore;
 
 // ── Build CLI ──────────────────────────────────────────────────────────────
@@ -30,119 +29,141 @@ root.Add(infoCmd);
 // ── Handlers ───────────────────────────────────────────────────────────────
 initCmd.SetAction(async _ =>
 {
-    var provider = await BackendFactory.CreateBestAvailableAsync()
-                   ?? throw new InvalidOperationException(
-                       "No platform secret-store backend available. " +
-                       "Ensure you're on a supported OS with a desktop session.");
-
-    var mgr = new StoreManager(provider);
-
-    if (await mgr.IsInitializedAsync())
+    return await RunCommandAsync(async () =>
     {
-        Console.Error.WriteLine("Error: Store is already initialized.");
-        return 1;
-    }
+        var provider = await BackendFactory.CreateBestAvailableAsync()
+                       ?? throw new InvalidOperationException(
+                           "No platform secret-store backend available. " +
+                           "Ensure you're on a supported OS with a desktop session.");
 
-    await mgr.InitializeAsync();
-    Console.WriteLine($"Initialized store at {StoreManager.StorePath}");
-    Console.WriteLine($"Backend: {provider.Name}");
-    return 0;
+        var mgr = new StoreManager(provider);
+
+        if (await mgr.IsInitializedAsync())
+        {
+            Console.Error.WriteLine("Error: Store is already initialized.");
+            return 1;
+        }
+
+        await mgr.InitializeAsync();
+        Console.WriteLine($"Initialized store at {StoreManager.StorePath}");
+        Console.WriteLine($"Backend: {provider.Name}");
+        return 0;
+    });
 });
 
 setCmd.SetAction(async parseResult =>
 {
-    var key = parseResult.GetValue(setKeyArg);
-    var value = parseResult.GetValue(setValueArg);
-    if (key is null || value is null) return 1;
+    return await RunCommandAsync(async () =>
+    {
+        var key = parseResult.GetValue(setKeyArg);
+        var value = parseResult.GetValue(setValueArg);
+        if (key is null || value is null) return 1;
 
-    var (mgr, code) = await OpenStoreAsync();
-    if (mgr is null) return code;
+        var (mgr, code) = await OpenStoreAsync();
+        if (mgr is null) return code;
 
-    await mgr.SetAsync(key, value);
-    Console.WriteLine($"Set '{key}'.");
-    return 0;
+        await mgr.SetAsync(key, value);
+        Console.WriteLine($"Set '{key}'.");
+        return 0;
+    });
 });
 
 getCmd.SetAction(async parseResult =>
 {
-    var key = parseResult.GetValue(getKeyArg);
-    if (key is null) return 1;
-
-    var (mgr, code) = await OpenStoreAsync();
-    if (mgr is null) return code;
-
-    var value = await mgr.GetAsync(key);
-    if (value is null)
+    return await RunCommandAsync(async () =>
     {
-        Console.Error.WriteLine($"Key '{key}' not found.");
-        return 1;
-    }
+        var key = parseResult.GetValue(getKeyArg);
+        if (key is null) return 1;
 
-    Console.Write(value);
-    return 0;
+        var (mgr, code) = await OpenStoreAsync();
+        if (mgr is null) return code;
+
+        var value = await mgr.GetAsync(key);
+        if (value is null)
+        {
+            Console.Error.WriteLine($"Key '{key}' not found.");
+            return 1;
+        }
+
+        Console.Write(value);
+        return 0;
+    });
 });
 
 listCmd.SetAction(async _ =>
 {
-    var (mgr, code) = await OpenStoreAsync();
-    if (mgr is null) return code;
-
-    var keys = await mgr.ListKeysAsync();
-    if (keys.Count == 0)
+    return await RunCommandAsync(async () =>
     {
-        Console.WriteLine("(empty)");
+        var (mgr, code) = await OpenStoreAsync();
+        if (mgr is null) return code;
+
+        var keys = await mgr.ListKeysAsync();
+        if (keys.Count == 0)
+        {
+            Console.WriteLine("(empty)");
+            return 0;
+        }
+
+        foreach (var key in keys)
+            Console.WriteLine(key);
+
         return 0;
-    }
-
-    foreach (var key in keys)
-        Console.WriteLine(key);
-
-    return 0;
+    });
 });
 
 deleteCmd.SetAction(async parseResult =>
 {
-    var key = parseResult.GetValue(deleteKeyArg);
-    if (key is null) return 1;
-
-    var (mgr, code) = await OpenStoreAsync();
-    if (mgr is null) return code;
-
-    var removed = await mgr.DeleteAsync(key);
-    if (!removed)
+    return await RunCommandAsync(async () =>
     {
-        Console.Error.WriteLine($"Key '{key}' not found.");
-        return 1;
-    }
+        var key = parseResult.GetValue(deleteKeyArg);
+        if (key is null) return 1;
 
-    Console.WriteLine($"Deleted '{key}'.");
-    return 0;
+        var (mgr, code) = await OpenStoreAsync();
+        if (mgr is null) return code;
+
+        var removed = await mgr.DeleteAsync(key);
+        if (!removed)
+        {
+            Console.Error.WriteLine($"Key '{key}' not found.");
+            return 1;
+        }
+
+        Console.WriteLine($"Deleted '{key}'.");
+        return 0;
+    });
 });
 
 infoCmd.SetAction(async _ =>
 {
-    var provider = await BackendFactory.CreateBestAvailableAsync();
-
-    var mgr = new StoreManager(provider);
-    var initialized = await mgr.IsInitializedAsync();
-
-    Console.WriteLine($"Backend:      {provider.Name}");
-    Console.WriteLine($"Store path:   {StoreManager.StorePath}");
-    Console.WriteLine($"Initialized:  {initialized}");
-
-    if (initialized)
+    return await RunCommandAsync(async () =>
     {
+        var provider = await BackendFactory.CreateBestAvailableAsync()
+                       ?? throw new InvalidOperationException(
+                           "No platform secret-store backend available. " +
+                           "Ensure you're on a supported OS with a desktop session.");
+
+        var mgr = new StoreManager(provider);
+        var initialized = await mgr.IsInitializedAsync();
+
+        Console.WriteLine($"Backend:      {provider.Name}");
+        Console.WriteLine($"Store path:   {StoreManager.StorePath}");
+        Console.WriteLine($"Initialized:  {initialized}");
+
+        if (!initialized) return 0;
         await mgr.OpenAsync();
         Console.WriteLine($"Entry count:  {await mgr.CountAsync()}");
-    }
 
-    return 0;
+        return 0;
+    });
 });
 
 // ── Helpers ────────────────────────────────────────────────────────────────
 async Task<(StoreManager? Manager, int ExitCode)> OpenStoreAsync()
 {
-    var provider = await BackendFactory.CreateBestAvailableAsync();
+    var provider = await BackendFactory.CreateBestAvailableAsync()
+                   ?? throw new InvalidOperationException(
+                       "No platform secret-store backend available. " +
+                       "Ensure you're on a supported OS with a desktop session.");
 
     var mgr = new StoreManager(provider);
     if (!await mgr.IsInitializedAsync())
@@ -155,8 +176,27 @@ async Task<(StoreManager? Manager, int ExitCode)> OpenStoreAsync()
     return (mgr, 0);
 }
 
-return await root.Parse(args).InvokeAsync();
+static async Task<int> RunCommandAsync(Func<Task<int>> action)
+{
+    try
+    {
+        return await action();
+    }
+    catch (SecretStoreAuthenticationException ex)
+    {
+        Console.Error.WriteLine($"Authentication failed: {ex.Message}");
+        return 2;
+    }
+    catch (UnverifiedVaultEntryException ex)
+    {
+        Console.Error.WriteLine($"Error: {ex.Message}");
+        return 1;
+    }
+    catch (InvalidOperationException ex)
+    {
+        Console.Error.WriteLine($"Error: {ex.Message}");
+        return 1;
+    }
+}
 
-// ── Source-generated JSON context for AOT ─────────────────────────────────
-[JsonSerializable(typeof(Dictionary<string, string>))]
-internal partial class SstoreJsonContext : JsonSerializerContext;
+return await root.Parse(args).InvokeAsync();

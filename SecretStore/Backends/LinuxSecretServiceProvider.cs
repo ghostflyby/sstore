@@ -48,7 +48,15 @@ internal class LinuxSecretServiceProvider : ISecretStoreProvider
         var items = await collection.SearchItemsAsync(
             new Dictionary<string, string> { ["service"] = "sstore", ["entry"] = entryName });
         if (items.Length == 0) return null;
-        return await items[0].GetSecretAsync();
+        try
+        {
+            return await items[0].GetSecretAsync();
+        }
+        catch (Exception ex) when (IsAuthenticationFailure(ex))
+        {
+            throw new SecretStoreAuthenticationException(
+                "Secret Service authentication was canceled or is unavailable.", ex);
+        }
     }
 
     public async Task<bool> DeleteAsync(string entryName)
@@ -61,11 +69,24 @@ internal class LinuxSecretServiceProvider : ISecretStoreProvider
         return true;
     }
 
-    public async Task<bool> ContainsAsync(string entryName)
+    public async Task<VaultEntryMetadata> GetMetadataAsync(string entryName)
     {
         ArgumentNullException.ThrowIfNull(entryName);
         var items = await collection.SearchItemsAsync(
             new Dictionary<string, string> { ["service"] = "sstore", ["entry"] = entryName });
-        return items.Length != 0;
+        return items.Length == 0 ? VaultEntryMetadata.Missing : VaultEntryMetadata.UserVerified;
+    }
+
+    public async Task<bool> ContainsAsync(string entryName) =>
+        (await GetMetadataAsync(entryName)).Exists;
+
+    private static bool IsAuthenticationFailure(Exception exception)
+    {
+        var message = exception.ToString();
+        return message.Contains("dismiss", StringComparison.OrdinalIgnoreCase)
+               || message.Contains("cancel", StringComparison.OrdinalIgnoreCase)
+               || message.Contains("denied", StringComparison.OrdinalIgnoreCase)
+               || message.Contains("locked", StringComparison.OrdinalIgnoreCase)
+               || message.Contains("prompt", StringComparison.OrdinalIgnoreCase);
     }
 }
