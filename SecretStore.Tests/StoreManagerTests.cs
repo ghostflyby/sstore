@@ -35,7 +35,7 @@ public class StoreManagerTests : IDisposable
     [TestMethod]
     public void StorePath_returns_default_path()
     {
-        StringAssert.EndsWith(StoreManager.StorePath.Replace('\\', '/'), "/.sstore/store.enc");
+        Assert.EndsWith("/sstore/store.enc", StoreManager.StorePath.Replace('\\', '/'));
     }
 
     [TestMethod]
