@@ -52,9 +52,10 @@ internal partial class MacOSKeychainProvider : ISecretStoreProvider
             out var error);
         if (accessControl == IntPtr.Zero)
         {
+            var errorMessage = ExtractCfErrorMessage(error);
             if (error != IntPtr.Zero) CFRelease(error);
             throw new SecretStoreAuthenticationException(
-                "macOS user verification is unavailable for the keychain item.");
+                $"macOS user verification is unavailable: {errorMessage}");
         }
 
         var secretData = CFDataCreate(IntPtr.Zero, data, data.Length);
@@ -359,6 +360,23 @@ internal partial class MacOSKeychainProvider : ISecretStoreProvider
 
     [LibraryImport(CoreFoundationFramework)]
     private static partial void CFRelease(IntPtr cf);
+    [LibraryImport(CoreFoundationFramework)]
+    private static partial IntPtr CFErrorCopyDescription(IntPtr error);
+
+    [LibraryImport(CoreFoundationFramework)]
+    private static partial IntPtr CFStringGetCStringPtr(IntPtr cfString, uint encoding);
+
+    private static string ExtractCfErrorMessage(IntPtr error)
+    {
+        if (error == IntPtr.Zero) return "unknown error";
+        var description = CFErrorCopyDescription(error);
+        if (description == IntPtr.Zero) return "unknown error";
+        var ptr = CFStringGetCStringPtr(description, CfStringEncodingUtf8);
+        if (ptr != IntPtr.Zero)
+            return Marshal.PtrToStringUTF8(ptr) ?? "unknown error";
+        return "unknown error";
+    }
+
 
     private static string SecurityErrorMessage(int status) => status switch
     {

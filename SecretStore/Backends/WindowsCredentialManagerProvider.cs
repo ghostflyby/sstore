@@ -129,7 +129,7 @@ internal partial class WindowsCredentialManagerProvider : ISecretStoreProvider
         var userName = new char[CredUiMaxUsernameLength + 1];
         var password = new char[CredUiMaxPasswordLength + 1];
         var currentUser = CurrentWindowsUserName();
-        currentUser.AsSpan().CopyTo(userName);
+        currentUser.AsSpan(0, Math.Min(currentUser.Length, CredUiMaxUsernameLength)).CopyTo(userName);
         var save = false;
 
         var info = new CredUiInfo

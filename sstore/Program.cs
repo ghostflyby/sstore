@@ -149,7 +149,7 @@ infoCmd.SetAction(async _ =>
         Console.WriteLine($"Store path:   {StoreManager.StorePath}");
         Console.WriteLine($"Initialized:  {initialized}");
 
-        if (!initialized) return 0;
+        if (!initialized) return 1;
         await mgr.OpenAsync();
         Console.WriteLine($"Entry count:  {await mgr.CountAsync()}");
 
