@@ -6,8 +6,8 @@ namespace SecretStore.Tests;
 public class StoreManagerTests : IDisposable
 {
     private static readonly string StorePath = Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),
-        ".sstore", "store.enc");
+        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+        "sstore", "store.enc");
 
     private readonly StoreManager manager;
     private readonly InMemoryVaultProvider vault;
