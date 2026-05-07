@@ -5,11 +5,9 @@ namespace SecretStore.Backends;
 internal class LinuxSecretServiceProvider : ISecretStoreProvider
 {
     private readonly Collection collection;
-    private readonly SecretService svc;
 
-    private LinuxSecretServiceProvider(SecretService svc, Collection collection)
+    private LinuxSecretServiceProvider(Collection collection)
     {
-        this.svc = svc;
         this.collection = collection;
     }
 
@@ -27,7 +25,7 @@ internal class LinuxSecretServiceProvider : ISecretStoreProvider
             throw new InvalidOperationException(
                 "No default collection available. Unlock the keyring first.");
 
-        return new LinuxSecretServiceProvider(svc, collection);
+        return new LinuxSecretServiceProvider(collection);
     }
 
     public string Name => "Linux-SecretService";
@@ -77,8 +75,10 @@ internal class LinuxSecretServiceProvider : ISecretStoreProvider
         return items.Length == 0 ? VaultEntryMetadata.Missing : VaultEntryMetadata.UserVerified;
     }
 
-    public async Task<bool> ContainsAsync(string entryName) =>
-        (await GetMetadataAsync(entryName)).Exists;
+    public async Task<bool> ContainsAsync(string entryName)
+    {
+        return (await GetMetadataAsync(entryName)).Exists;
+    }
 
     private static bool IsAuthenticationFailure(Exception exception)
     {

@@ -10,7 +10,6 @@ public class SecretStoreProviderTests : IAsyncDisposable
     {
         if (provider is null) return;
         foreach (var entry in entries)
-        {
             try
             {
                 await provider.DeleteAsync(entry);
@@ -19,7 +18,6 @@ public class SecretStoreProviderTests : IAsyncDisposable
             {
                 /* best-effort cleanup */
             }
-        }
     }
 
     private async ValueTask<ISecretStoreProvider> GetProviderAsync()
@@ -27,8 +25,15 @@ public class SecretStoreProviderTests : IAsyncDisposable
         return provider ??= await BackendFactory.CreateBestAvailableAsync();
     }
 
-    private static string NewEntry() => $"sstore_test_{Guid.NewGuid():n}";
-    private void Track(string entry) => entries.Add(entry);
+    private static string NewEntry()
+    {
+        return $"sstore_test_{Guid.NewGuid():n}";
+    }
+
+    private void Track(string entry)
+    {
+        entries.Add(entry);
+    }
 
 
     [TestMethod]

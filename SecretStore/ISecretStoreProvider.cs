@@ -26,6 +26,7 @@ public interface ISecretStoreProvider
     /// Retrieve a secret. Implementations must perform platform user verification before returning protected data.
     /// </summary>
     Task<byte[]?> RetrieveAsync(string entryName);
+
     Task<bool> DeleteAsync(string entryName);
 
     /// <summary>

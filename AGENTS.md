@@ -44,14 +44,17 @@ dotnet run --project sstore -- --help
 ## Key Design Decisions
 
 ### Option B: Master key in vault + encrypted local store
+
 - Platform vault stores one 256-bit master key.
 - `~/.sstore/store.enc` holds AES-256-GCM encrypted JSON (nonce || ciphertext || tag).
 
 ### macOS TFM avoided
+
 - `net10.0-macos` always produces `.app` bundle (hard-coded dyld paths).
 - macOS backend uses `/usr/bin/security` CLI from plain `net10.0` — no macOS-specific APIs.
 
 ### Testing: MSTest + Microsoft.Testing.Platform
+
 - Uses MSTest 3.x with `EnableMSTestRunner=true` (native MTP runner).
 
 ## CLI Commands (`sstore`)

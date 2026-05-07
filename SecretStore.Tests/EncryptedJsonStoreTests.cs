@@ -106,12 +106,14 @@ public class EncryptedJsonStoreTests : IDisposable
     public async Task Load_throws_on_null_key()
     {
         await Assert.ThrowsExactlyAsync<ArgumentNullException>(() =>
+            // ReSharper disable once NullableWarningSuppressionIsUsed
             CreateStore().LoadAsync(null!));
     }
 
     [TestMethod]
     public async Task Save_throws_on_null_key()
     {
+        // ReSharper disable once NullableWarningSuppressionIsUsed
         await Assert.ThrowsExactlyAsync<ArgumentNullException>(() =>
             CreateStore().SaveAsync(null!));
     }
@@ -205,7 +207,13 @@ public class EncryptedJsonStoreTests : IDisposable
 
     // ── Helpers ────────────────────────────────────────────────────────────
 
-    private static byte[] ZeroKey() => new byte[32];
+    private static byte[] ZeroKey()
+    {
+        return new byte[32];
+    }
 
-    private static byte[] RandomKey() => RandomNumberGenerator.GetBytes(32);
+    private static byte[] RandomKey()
+    {
+        return RandomNumberGenerator.GetBytes(32);
+    }
 }

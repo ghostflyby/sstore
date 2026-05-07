@@ -4,7 +4,9 @@ namespace SecretStore.Backends;
 
 internal partial class MacOSKeychainProvider : ISecretStoreProvider
 {
-    private MacOSKeychainProvider() { }
+    private MacOSKeychainProvider()
+    {
+    }
 
     public static ValueTask<ISecretStoreProvider> CreateAsync()
     {
@@ -132,12 +134,15 @@ internal partial class MacOSKeychainProvider : ISecretStoreProvider
         ArgumentNullException.ThrowIfNull(entryName);
 
         using var query = KeychainQuery.Create(entryName);
-        CFDictionarySetValue(query.Handle, SecurityConst("kSecReturnAttributes"), CoreFoundationConst("kCFBooleanTrue"));
+        CFDictionarySetValue(query.Handle, SecurityConst("kSecReturnAttributes"),
+            CoreFoundationConst("kCFBooleanTrue"));
         CFDictionarySetValue(query.Handle, SecurityConst("kSecMatchLimit"), SecurityConst("kSecMatchLimitOne"));
 
         var rc = SecItemCopyMatching(query.Handle, out var attributes);
         if (rc is ErrSecMissingEntitlement or ErrSecItemNotFound)
-            return Task.FromResult(FindLegacyItem(entryName, out _) ? VaultEntryMetadata.UserVerified : VaultEntryMetadata.Missing);
+            return Task.FromResult(FindLegacyItem(entryName, out _)
+                ? VaultEntryMetadata.UserVerified
+                : VaultEntryMetadata.Missing);
         if (rc != ErrSecSuccess)
             throw new InvalidOperationException($"SecItemCopyMatching failed: {SecurityErrorMessage(rc)}");
         try
@@ -154,8 +159,10 @@ internal partial class MacOSKeychainProvider : ISecretStoreProvider
         }
     }
 
-    public async Task<bool> ContainsAsync(string entryName) =>
-        (await GetMetadataAsync(entryName)).Exists;
+    public async Task<bool> ContainsAsync(string entryName)
+    {
+        return (await GetMetadataAsync(entryName)).Exists;
+    }
 
     [Flags]
     private enum SecAccessControlCreateFlags : uint
@@ -186,7 +193,8 @@ internal partial class MacOSKeychainProvider : ISecretStoreProvider
             CFDictionarySetValue(handle, SecurityConst("kSecClass"), SecurityConst("kSecClassGenericPassword"));
             CFDictionarySetValue(handle, SecurityConst("kSecAttrService"), service);
             CFDictionarySetValue(handle, SecurityConst("kSecAttrAccount"), account);
-            CFDictionarySetValue(handle, SecurityConst("kSecUseDataProtectionKeychain"), CoreFoundationConst("kCFBooleanTrue"));
+            CFDictionarySetValue(handle, SecurityConst("kSecUseDataProtectionKeychain"),
+                CoreFoundationConst("kCFBooleanTrue"));
 
             return new KeychainQuery(handle, service, account);
         }
@@ -209,8 +217,10 @@ internal partial class MacOSKeychainProvider : ISecretStoreProvider
         return data.AsSpan().SequenceEqual(UserPresenceMarker);
     }
 
-    private static bool IsAuthenticationFailure(int status) =>
-        status is ErrSecUserCanceled or ErrSecAuthFailed or ErrSecInteractionNotAllowed;
+    private static bool IsAuthenticationFailure(int status)
+    {
+        return status is ErrSecUserCanceled or ErrSecAuthFailed or ErrSecInteractionNotAllowed;
+    }
 
     private Task StoreLegacyAsync(string entryName, byte[] data)
     {
@@ -279,8 +289,15 @@ internal partial class MacOSKeychainProvider : ISecretStoreProvider
         return rc == ErrSecSuccess && itemRef != IntPtr.Zero;
     }
 
-    private static IntPtr SecurityConst(string name) => NativeConst(SecurityFramework, name);
-    private static IntPtr CoreFoundationConst(string name) => NativeConst(CoreFoundationFramework, name);
+    private static IntPtr SecurityConst(string name)
+    {
+        return NativeConst(SecurityFramework, name);
+    }
+
+    private static IntPtr CoreFoundationConst(string name)
+    {
+        return NativeConst(CoreFoundationFramework, name);
+    }
 
     private static IntPtr NativeConst(string libraryPath, string name)
     {
@@ -360,6 +377,7 @@ internal partial class MacOSKeychainProvider : ISecretStoreProvider
 
     [LibraryImport(CoreFoundationFramework)]
     private static partial void CFRelease(IntPtr cf);
+
     [LibraryImport(CoreFoundationFramework)]
     private static partial IntPtr CFErrorCopyDescription(IntPtr error);
 
@@ -378,16 +396,19 @@ internal partial class MacOSKeychainProvider : ISecretStoreProvider
     }
 
 
-    private static string SecurityErrorMessage(int status) => status switch
+    private static string SecurityErrorMessage(int status)
     {
-        ErrSecSuccess => "Success",
-        ErrSecItemNotFound => "Item not found",
-        ErrSecDuplicateItem => "Duplicate item",
-        ErrSecMissingEntitlement => "Missing entitlement",
-        -25291 => "Not a signed or trusted app",
-        ErrSecAuthFailed => "Authentication failed",
-        ErrSecInteractionNotAllowed => "Interaction not allowed (Keychain access denied)",
-        ErrSecUserCanceled => "User cancelled",
-        _ => $"OSStatus {status}"
-    };
+        return status switch
+        {
+            ErrSecSuccess => "Success",
+            ErrSecItemNotFound => "Item not found",
+            ErrSecDuplicateItem => "Duplicate item",
+            ErrSecMissingEntitlement => "Missing entitlement",
+            -25291 => "Not a signed or trusted app",
+            ErrSecAuthFailed => "Authentication failed",
+            ErrSecInteractionNotAllowed => "Interaction not allowed (Keychain access denied)",
+            ErrSecUserCanceled => "User cancelled",
+            _ => $"OSStatus {status}"
+        };
+    }
 }

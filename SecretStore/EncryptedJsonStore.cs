@@ -15,10 +15,6 @@ public class EncryptedJsonStore
     private Dictionary<string, string> entries = new(StringComparer.Ordinal);
 
     /// <param name="filePath">Path to the encrypted store file.</param>
-    /// <param name="jsonOptions">
-    /// Optional JSON serializer options (e.g. with a source-generated context for NativeAOT compatibility).
-    /// Falls back to a reflection-based default when null.
-    /// </param>
     public EncryptedJsonStore(string filePath)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(filePath);
@@ -41,7 +37,7 @@ public class EncryptedJsonStore
         var ciphertext = encrypted.AsSpan(NonceSize, encrypted.Length - NonceSize - TagSize);
         var tag = encrypted.AsSpan(encrypted.Length - TagSize);
 
-        byte[] plaintext = new byte[ciphertext.Length];
+        var plaintext = new byte[ciphertext.Length];
         using var aes = new AesGcm(key, TagSize);
         aes.Decrypt(nonce, ciphertext, tag, plaintext);
 
@@ -74,17 +70,25 @@ public class EncryptedJsonStore
         await fs.WriteAsync(tag);
     }
 
-    public string? Get(string key) =>
-        entries.GetValueOrDefault(key);
+    public string? Get(string key)
+    {
+        return entries.GetValueOrDefault(key);
+    }
 
-    public void Set(string key, string value) =>
+    public void Set(string key, string value)
+    {
         entries[key] = value;
+    }
 
-    public bool Delete(string key) =>
-        entries.Remove(key);
+    public bool Delete(string key)
+    {
+        return entries.Remove(key);
+    }
 
-    public IReadOnlyCollection<string> ListKeys() =>
-        entries.Keys;
+    public IReadOnlyCollection<string> ListKeys()
+    {
+        return entries.Keys;
+    }
 }
 
 [JsonSerializable(typeof(Dictionary<string, string>))]

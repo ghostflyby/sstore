@@ -48,7 +48,6 @@ public class InMemoryVaultProvider : ISecretStoreProvider
         var failure = NextAuthenticationFailure;
         NextAuthenticationFailure = null;
         throw failure;
-
     }
 
     public Task<bool> DeleteAsync(string entryName)
@@ -68,6 +67,8 @@ public class InMemoryVaultProvider : ISecretStoreProvider
             : VaultEntryMetadata.Unverified);
     }
 
-    public async Task<bool> ContainsAsync(string entryName) =>
-        (await GetMetadataAsync(entryName)).Exists;
+    public async Task<bool> ContainsAsync(string entryName)
+    {
+        return (await GetMetadataAsync(entryName)).Exists;
+    }
 }

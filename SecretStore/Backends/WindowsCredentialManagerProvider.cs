@@ -27,7 +27,10 @@ internal partial class WindowsCredentialManagerProvider : ISecretStoreProvider
     private const uint CredPersistLocalMachine = 2;
     private const string UserPresenceMarker = "sstore-user-presence-v1";
 
-    private static string SecretTargetName(string entry) => $"sstore_{entry}";
+    private static string SecretTargetName(string entry)
+    {
+        return $"sstore_{entry}";
+    }
 
     public Task StoreAsync(string entryName, byte[] data)
     {
@@ -117,8 +120,10 @@ internal partial class WindowsCredentialManagerProvider : ISecretStoreProvider
         }
     }
 
-    public async Task<bool> ContainsAsync(string entryName) =>
-        (await GetMetadataAsync(entryName)).Exists;
+    public async Task<bool> ContainsAsync(string entryName)
+    {
+        return (await GetMetadataAsync(entryName)).Exists;
+    }
 
     private static Task VerifyUserAsync()
     {
@@ -154,22 +159,21 @@ internal partial class WindowsCredentialManagerProvider : ISecretStoreProvider
         if (result == ErrorCancelled)
             throw new SecretStoreAuthenticationException("Windows user verification was canceled.");
         if (result != ErrorSuccess)
-        {
             // Headless environment (no interactive desktop). Fall back gracefully,
             // matching the macOS pattern where missing entitlement/UI degrades to
             // legacy keychain access without explicit user verification.
             return Task.CompletedTask;
-        }
 
         try
         {
             var enteredUser = NullTerminated(userName);
             var enteredPassword = NullTerminated(password);
             var (domain, account) = SplitWindowsUserName(enteredUser);
-            if (!LogonUserW(account, domain, enteredPassword, Logon32LogonInteractive, Logon32ProviderDefault, out var token))
+            if (!LogonUserW(account, domain, enteredPassword, Logon32LogonInteractive, Logon32ProviderDefault,
+                    out var token))
                 throw new SecretStoreAuthenticationException("Windows user verification failed.");
 
-            if (token != IntPtr.Zero) CloseHandle(token);
+            if (token != IntPtr.Zero) _ = CloseHandle(token);
         }
         finally
         {
@@ -257,9 +261,9 @@ internal partial class WindowsCredentialManagerProvider : ISecretStoreProvider
         string targetName,
         IntPtr reserved,
         uint authError,
-        [In, Out] char[] userName,
+        [In] [Out] char[] userName,
         uint maxUserName,
-        [In, Out] char[] password,
+        [In] [Out] char[] password,
         uint maxPassword,
         ref bool save,
         uint flags);
