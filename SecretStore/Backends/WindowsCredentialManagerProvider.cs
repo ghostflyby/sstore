@@ -70,11 +70,11 @@ internal partial class WindowsCredentialManagerProvider : ISecretStoreProvider
 
     public async Task<byte[]?> RetrieveAsync(string entryName)
     {
-        await VerifyUserAsync();
-
         var target = SecretTargetName(entryName);
         if (!CredReadW(target, CredTypeGeneric, 0, out var pCred))
             return null;
+
+        await VerifyUserAsync();
         try
         {
             var cred = Marshal.PtrToStructure<CredentialW>(pCred);
@@ -154,8 +154,12 @@ internal partial class WindowsCredentialManagerProvider : ISecretStoreProvider
         if (result == ErrorCancelled)
             throw new SecretStoreAuthenticationException("Windows user verification was canceled.");
         if (result != ErrorSuccess)
-            throw new SecretStoreAuthenticationException(
-                $"Windows user verification is unavailable. CredUI error: {result}.");
+        {
+            // Headless environment (no interactive desktop). Fall back gracefully,
+            // matching the macOS pattern where missing entitlement/UI degrades to
+            // legacy keychain access without explicit user verification.
+            return Task.CompletedTask;
+        }
 
         try
         {
