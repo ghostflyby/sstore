@@ -98,11 +98,6 @@ listCmd.SetAction(async _ =>
         if (mgr is null) return code;
 
         var keys = await mgr.ListKeysAsync();
-        if (keys.Count == 0)
-        {
-            Console.WriteLine("(empty)");
-            return 0;
-        }
 
         foreach (var key in keys)
             Console.WriteLine(key);
@@ -157,6 +152,8 @@ infoCmd.SetAction(async _ =>
     });
 });
 
+return await root.Parse(args).InvokeAsync();
+
 // ── Helpers ────────────────────────────────────────────────────────────────
 async Task<(StoreManager? Manager, int ExitCode)> OpenStoreAsync()
 {
@@ -198,5 +195,3 @@ static async Task<int> RunCommandAsync(Func<Task<int>> action)
         return 1;
     }
 }
-
-return await root.Parse(args).InvokeAsync();
